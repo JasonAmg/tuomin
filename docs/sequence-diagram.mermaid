@@ -1,0 +1,101 @@
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant TM as TextMode
+    participant FM as FileMode
+    participant MM as ModelMode
+    participant RM as RuleManager
+    participant DP as DetectPreview
+    participant DV as DiffView
+    participant HP as HistoryPanel
+    participant Ctx as AppConfigContext
+    participant ST as storage(localStorage)
+    participant Eng as engine(masker/tableUtils/safety/diff)
+    participant Rst as commands.rs(Rust)
+
+    %% ================= 流程 1：自定义规则保存 + 实时预览 =================
+    Note over User,RM: P0-1 自定义规则 + P1-7 正则测试台
+    User->>RM: 输入规则（名称/正则/flags/方式/保留位/替换串）
+    RM->>Eng: compileCustomRule(草稿) 校验合法性
+    Eng-->>RM: 合法 / 抛错(就地红字提示)
+    alt 合法
+        RM->>Eng: collectSpans(样例, {types:[], custom:[草稿]})
+        Eng-->>RM: spans → 命中高亮
+        RM->>Eng: maskText(样例, {types:[], custom:[草稿]})
+        Eng-->>RM: 掩码/替换预览
+        User->>RM: 保存
+        RM->>Ctx: onChange(新规则列表)
+        Ctx->>ST: saveJSON('dm.customRules', rules)
+    end
+
+    %% ================= 流程 2：文本模式 检测 + 脱敏 + diff =================
+    Note over User,DV: P0-3 检测模式 + P1-6 diff + P1-11 安全提示
+    User->>TM: 粘贴文本
+    TM->>Eng: checkInput(text)
+    Eng-->>TM: {charCount, redHits} → SafetyBanner 提示/警告
+    User->>TM: 点击「检测」
+    TM->>Ctx: useAppConfig → {types, mode, customRules}
+    TM->>Eng: collectSpans(text, opts)
+    Eng-->>TM: MaskSpanDetail[] (按类型统计)
+    TM->>DP: render(text, spans)
+    DP-->>User: 高亮预览 + 各类型命中数
+    User->>TM: 点击「脱敏」
+    TM->>Eng: maskText(text, opts)
+    Eng-->>TM: {text, count, spans}
+    TM->>DV: render(original=text, masked=result.text)
+    DV-->>User: 行级 diff 高亮
+    TM->>Ctx: addHistoryEntry({mode:'text', types, count, durationMs})
+
+    %% ================= 流程 3：表格批量脱敏导出 =================
+    Note over User,Rst: P0-2 全量导出 + P1-3 拖拽 + P1-4 列识别 + P1-9 批量 + P1-13 覆盖确认
+    User->>FM: 选择/拖拽多个表格文件
+    FM->>Rst: invoke('read_file', {path})
+    Rst-->>FM: bytes
+    FM->>Eng: XLSX.read(bytes) → for each SheetNames → TableFile[]
+    Eng-->>FM: tableFiles (全量 rows)
+    loop 每个 TableFile
+        FM->>Eng: guessColModes(headers, rows)
+        Eng-->>FM: {modes, hints} → colConfigs[path]
+        FM->>Ctx: setColConfigsFor(path, modes)
+    end
+    FM->>FM: 展示预览 + 每列下拉(keep/mask/replace)
+    User->>FM: 调整列配置 / 选择导出格式(xlsx|csv)
+    User->>FM: 点击「导出脱敏结果」
+    loop 每个 TableFile (含全部 Sheet)
+        FM->>Eng: maskTable(rows, colConfigs[path], opts)
+        Eng-->>FM: {rows, count}
+        FM->>Eng: buildOutputName(path) → outName
+        FM->>Rst: invoke('file_exists', {path: outName})
+        Rst-->>FM: exists?
+        alt 文件已存在
+            FM-->>User: ask('是否覆盖?')
+        end
+        FM->>Rst: invoke('write_file', {path: outName, data})
+        FM->>Ctx: appendLog({fileName, rows, count, durationMs})
+    end
+    FM-->>User: 完成提示(各处数汇总)
+
+    %% ================= 流程 4：模型模式 =================
+    Note over User,MM: P1-8 原文对比 + 复制/导出 + P1-11 安全提示
+    User->>MM: 输入文本
+    MM->>Eng: checkInput(text) → SafetyBanner
+    User->>MM: 点击「调用本地模型脱敏」
+    MM->>Rst: invoke('proxy_local', {url, body})
+    Rst-->>MM: 模型返回文本
+    MM->>DV: render(original=input, masked=output, mode='split')
+    DV-->>User: 原文/结果并排 diff
+    User->>MM: 点击「复制」
+    MM->>MM: navigator.clipboard.writeText(output)
+    User->>MM: 点击「导出」
+    MM->>Rst: save 对话框 → invoke('write_file') (file_exists 覆盖确认)
+    MM->>Ctx: addHistoryEntry({mode:'model', ...})
+
+    %% ================= 流程 5：历史/日志查看 =================
+    Note over User,HP: P1-10 历史 + P1-12 日志
+    User->>HP: 打开「操作记录」Tab
+    HP->>ST: loadJSON('dm.history') / loadJSON('dm.log')
+    ST-->>HP: 历史 + 日志列表
+    User->>HP: 点击「导出日志」
+    HP->>Rst: save 对话框 → invoke('write_file_append', {path, data})
+    User->>HP: 点击「清空历史」
+    HP->>ST: saveJSON('dm.history', [])
