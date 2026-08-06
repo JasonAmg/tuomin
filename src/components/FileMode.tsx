@@ -264,6 +264,15 @@ export default function FileMode() {
 
   /** 统一处理路径集合：文本/代码/图片直接脱敏写出；表格进入全量模型待导出 */
   const handlePaths = async (paths: string[]) => {
+    try {
+      await doHandlePaths(paths);
+    } catch (e) {
+      console.error('处理文件失败:', e);
+      setMsg(`处理失败: ${String(e)}`);
+    }
+  };
+
+  const doHandlePaths = async (paths: string[]) => {
     if (paths.length === 0) return;
     const textPaths = paths.filter((p) => TEXT_EXT.includes(extOf(p)));
     const imagePaths = paths.filter((p) => IMAGE_EXT.includes(extOf(p)));
@@ -551,14 +560,18 @@ export default function FileMode() {
   const previewRows = useMemo<PreviewCell[][]>(() => {
     if (!active) return [];
     const cfg = activeColModes;
-    return active.rows.slice(1, PREVIEW_LIMIT).map((row) =>
-      row.map((cell, ci) => {
-        const cm = cfg[ci];
-        if (!cm || cm === 'keep') return { original: cell, masked: cell, spans: [] };
-        const res = maskText(cell, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });
-        return { original: cell, masked: res.text, spans: res.spans };
-      }),
-    );
+    return active.rows
+      .slice(1, PREVIEW_LIMIT)
+      .filter((row): row is string[] => Array.isArray(row))
+      .map((row) =>
+        row.map((cell, ci) => {
+          const c = cell == null ? '' : String(cell);
+          const cm = cfg[ci];
+          if (!cm || cm === 'keep') return { original: c, masked: c, spans: [] };
+          const res = maskText(c, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });
+          return { original: c, masked: res.text, spans: res.spans };
+        }),
+      );
   }, [active, activeColModes, selectedTypes, mode, customRules]);
 
   const renderCell = (cell: PreviewCell, ci: number) => {
@@ -672,7 +685,7 @@ export default function FileMode() {
               </thead>
               <tbody>
                 {previewRows.map((row, ri) => (
-                  <tr key={ri}>{row.map((cell, ci) => renderCell(cell, ci))}</tr>
+                  <tr key={ri}>{(Array.isArray(row) ? row : []).map((cell, ci) => renderCell(cell, ci))}</tr>
                 ))}
               </tbody>
             </table>
