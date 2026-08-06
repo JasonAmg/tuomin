@@ -48,8 +48,20 @@ export interface MatchSpan {
   priority: number;
 }
 
+/** 单个命中片段的明细（检测/高亮/diff 共用） */
+export interface MaskSpanDetail {
+  start: number;          // 原文偏移（UTF-16 code unit，与 JS slice 一致）
+  end: number;
+  type: BuiltinType | 'custom';
+  ruleId?: string;        // custom 时为规则 id
+  label: string;          // 中文标签：内置 rule.label 或自定义规则 name
+  value: string;          // 原值（未脱敏）
+  length: number;         // value.length
+}
+
 /** 脱敏结果 */
 export interface MaskResult {
   text: string;
   count: number;          // 替换处数
+  spans: MaskSpanDetail[]; // 按 start 升序，已去重叠
 }

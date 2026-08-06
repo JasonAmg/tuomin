@@ -1,5 +1,5 @@
 // src/engine/masker.ts
-import type { BuiltinType, MaskMode, MatchSpan, MaskResult, CustomRule } from './types';
+import type { BuiltinType, MaskMode, MatchSpan, MaskResult, MaskSpanDetail, CustomRule } from './types';
 import { RULES } from './rules';
 import { compileCustomRule, applyCustomRule, type CompiledCustomRule } from './customRule';
 
@@ -13,11 +13,21 @@ interface RawMatch extends MatchSpan {
   value: string;
 }
 
-export function maskText(text: string, opts: MaskOptions): MaskResult {
+/** 解析规则全集：启用中的内置规则 + 编译后的自定义规则 */
+function resolveRules(opts: MaskOptions): { enabledRules: typeof RULES; compiledCustom: CompiledCustomRule[] } {
   const enabledRules = RULES.filter((r) => opts.types.includes(r.type));
   const compiledCustom: CompiledCustomRule[] = opts.custom
     .filter((c) => c.enabled)
     .map(compileCustomRule);
+  return { enabledRules, compiledCustom };
+}
+
+/**
+ * 仅扫描不修改：返回命中明细（检测模式 / 正则测试台 / 列识别采样共用）。
+ * 匹配→排序→去重叠算法与 maskText 完全一致（spans 按 start 升序、已去重叠）。
+ */
+export function collectSpans(text: string, opts: MaskOptions): MaskSpanDetail[] {
+  const { enabledRules, compiledCustom } = resolveRules(opts);
 
   const raw: RawMatch[] = [];
 
@@ -51,11 +61,31 @@ export function maskText(text: string, opts: MaskOptions): MaskResult {
     }
   }
 
+  return accepted.map((span) => {
+    const label = span.type === 'custom'
+      ? compiledCustom.find((c) => c.id === span.ruleId)!.name
+      : RULES.find((r) => r.type === span.type)!.label;
+    return {
+      start: span.start,
+      end: span.end,
+      type: span.type,
+      ruleId: span.ruleId,
+      label,
+      value: span.value,
+      length: span.value.length,
+    };
+  });
+}
+
+export function maskText(text: string, opts: MaskOptions): MaskResult {
+  const spans = collectSpans(text, opts);
+  const compiledCustom = resolveRules(opts).compiledCustom;
+
   // 从后往前替换，避免索引偏移
   let result = text;
   let count = 0;
-  for (let i = accepted.length - 1; i >= 0; i--) {
-    const span = accepted[i];
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const span = spans[i];
     const rule = span.type === 'custom'
       ? compiledCustom.find((c) => c.id === span.ruleId)!
       : RULES.find((r) => r.type === span.type)!;
@@ -69,5 +99,5 @@ export function maskText(text: string, opts: MaskOptions): MaskResult {
     result = result.slice(0, span.start) + replacement + result.slice(span.end);
     count++;
   }
-  return { text: result, count };
+  return { text: result, count, spans };
 }
