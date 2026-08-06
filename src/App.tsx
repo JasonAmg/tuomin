@@ -2,6 +2,7 @@
 import Tabs from './components/Tabs';
 import TextMode from './components/TextMode';
 import FileMode from './components/FileMode';
+import ModelMode from './components/ModelMode';
 import SafetyLights from './components/SafetyLights';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
           <Tabs tabs={[
             { key: 'text', label: '文本脱敏', node: <TextMode /> },
             { key: 'file', label: '文件脱敏', node: <FileMode /> },
+            { key: 'model', label: '模型脱敏', node: <ModelMode /> },
           ]} />
         </div>
       </div>

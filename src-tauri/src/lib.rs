@@ -8,7 +8,8 @@ pub fn run() {
             commands::write_file,
             commands::read_file_chunk,
             commands::file_size,
-            commands::write_file_append
+            commands::write_file_append,
+            commands::proxy_local
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

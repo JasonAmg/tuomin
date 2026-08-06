@@ -34,3 +34,19 @@ pub fn write_file_append(path: String, data: Vec<u8>) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     f.write_all(&data).map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn proxy_local(url: String, body: String) -> Result<String, String> {
+    if !(url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1")) {
+        return Err("仅允许 localhost 本地模型地址，已拒绝非本地请求".into());
+    }
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(&url)
+        .body(body)
+        .header("Content-Type", "application/json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    resp.text().await.map_err(|e| e.to_string())
+}
