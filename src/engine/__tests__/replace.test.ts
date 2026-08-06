@@ -1,6 +1,6 @@
 // src/engine/__tests__/replace.test.ts
 import { describe, it, expect } from 'vitest';
-import { replacePhone, replaceIdCard, replaceBankCard, replaceEmail, replaceName, replaceIp, replacePlate, replaceIm, replaceAmount, validIdChecksum } from '../replace';
+import { replacePhone, replaceIdCard, replaceBankCard, replaceEmail, replaceName, replaceIp, replacePlate, replaceAmount, validIdChecksum } from '../replace';
 
 describe('replace strategies', () => {
   it('手机号合法且不同', () => {
