@@ -46,12 +46,17 @@ export function maskIm(s: string): string {
 }
 
 export function maskAmount(s: string): string {
-  // s 形如 "12345.67" 或 "12345"
+  // s 形如 "12345.67" / "0.5447" / "12345"
   const dot = s.indexOf('.');
   if (dot === -1) {
     return s.slice(0, 1) + '*'.repeat(s.length - 1);
   }
   const intPart = s.slice(0, dot);
-  const decPart = s.slice(dot);
-  return intPart.slice(0, 1) + '*'.repeat(intPart.length - 1) + decPart;
+  const decPart = s.slice(dot + 1); // 不含点
+  if (intPart.length > 1) {
+    // 整数部分较长：保留首位，其余整数位变 *，小数保留
+    return intPart.slice(0, 1) + '*'.repeat(intPart.length - 1) + '.' + decPart;
+  }
+  // 整数部分为 0 或个位数：保留整数部分 + 小数点后 1 位，其余小数位变 *
+  return intPart + '.' + decPart.slice(0, 1) + '*'.repeat(Math.max(0, decPart.length - 1));
 }

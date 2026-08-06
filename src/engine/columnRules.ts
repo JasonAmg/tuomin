@@ -30,7 +30,7 @@ export const COLUMN_RULES: ColumnRule[] = [
   { label: 'IP', keywords: ['ip', 'ip地址', 'ipaddress'], strategy: 'detect' },
   { label: '车牌', keywords: ['车牌', '车牌号', 'plate', 'license'], strategy: 'detect' },
   { label: 'QQ/微信', keywords: ['qq', '微信', 'wechat', 'q号'], strategy: 'detect' },
-  { label: '金额', keywords: ['金额', '价格', 'amount', 'price', 'total'], strategy: 'detect' },
+  { label: '金额/单价', keywords: ['金额', '价格', '单价', '成本单价', 'amount', 'price', 'unit price', 'unitprice', 'total'], strategy: 'detect' },
 
   // —— 仓储 / 工厂类自由文本列：整列打码 ——
   // 具体关键词排在宽泛关键词之前（见文件顶部说明）。

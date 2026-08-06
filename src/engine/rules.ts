@@ -11,7 +11,7 @@ export const RULES: Rule[] = [
   { type: 'plate', label: '车牌号', regex: /[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5}/g, priority: 65, mask: mask.maskPlate, replace: repl.replacePlate },
   { type: 'im', label: 'QQ/微信', regex: /\d{5,11}/g, priority: 60, mask: mask.maskIm, replace: repl.replaceIm },
   { type: 'ip', label: 'IP 地址', regex: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, priority: 55, mask: mask.maskIp, replace: repl.replaceIp },
-  { type: 'amount', label: '金额', regex: /\d{1,3}(,\d{3})*(\.\d{1,2})?|\d+(\.\d{1,2})?/g, priority: 40, mask: mask.maskAmount, replace: repl.replaceAmount },
+  { type: 'amount', label: '金额', regex: /\d{1,3}(,\d{3})*(\.\d+)?|\d+(\.\d+)?/g, priority: 40, mask: mask.maskAmount, replace: repl.replaceAmount },
   { type: 'name', label: '姓名', regex: /[一-龥]{2,4}/g, priority: 30, mask: mask.maskName, replace: repl.replaceName },
   { type: 'address', label: '地址', regex: /[一-龥]{2,}(省|市|区|县|路|街|号|栋|单元|楼)/g, priority: 20, mask: (s) => s.replace(/[一-龥]/g, '*'), replace: () => '**[虚构地址]**' },
 ];

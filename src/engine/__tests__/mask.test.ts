@@ -31,4 +31,8 @@ describe('mask strategies', () => {
   it('金额保留整数首位', () => {
     expect(maskAmount('12345.67')).toBe('1****.67');
   });
+  it('金额保留整数首位（多位小数）', () => {
+    expect(maskAmount('0.5447')).toBe('0.5***'); // 整数部分为 0，保留整数 + 小数点后 1 位
+    expect(maskAmount('5.5447')).toBe('5.5***');
+  });
 });
