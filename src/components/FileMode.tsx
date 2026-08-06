@@ -12,6 +12,18 @@ import type { BuiltinType, MaskMode } from '../engine/types';
 type ColMode = 'keep' | 'mask' | 'replace';
 const TEXT_EXT = ['txt', 'sql', 'py', 'js', 'ts', 'json', 'log', 'xml', 'yaml'];
 
+function decodeBytes(buf: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    try {
+      return new TextDecoder('gbk').decode(buf);
+    } catch {
+      return new TextDecoder().decode(buf);
+    }
+  }
+}
+
 export default function FileMode() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [preview, setPreview] = useState<string[][]>([]);
@@ -20,22 +32,34 @@ export default function FileMode() {
   const [msg, setMsg] = useState('');
 
   const pickFile = async () => {
-    const selected = await open({ multiple: false, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT] }] });
-    if (typeof selected !== 'string') return;
-    const bytes = await invoke<number[]>('read_file', { path: selected });
-    const buf = new Uint8Array(bytes);
-    const ext = selected.split('.').pop()?.toLowerCase() ?? '';
+    const selected = await open({ multiple: true, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT] }] });
+    if (!selected) return;
+    const paths = Array.isArray(selected) ? selected : [selected];
+    if (paths.length === 0) return;
 
-    if (TEXT_EXT.includes(ext)) {
-      const text = new TextDecoder().decode(buf);
-      const res = maskText(text, { types: RULES.map((r) => r.type), mode, custom: [] });
-      const outName = selected + '.masked.txt';
-      await invoke('write_file', { path: outName, data: Array.from(new TextEncoder().encode(res.text)) });
-      setMsg(`文本文件已脱敏并保存: ${outName}（${res.count} 处）`);
+    // 文本/代码文件：逐个处理
+    const textPaths = paths.filter((p) => TEXT_EXT.includes(p.split('.').pop()?.toLowerCase() ?? ''));
+    if (textPaths.length > 0) {
+      let done = 0;
+      let total = 0;
+      for (const path of textPaths) {
+        const bytes = await invoke<number[]>('read_file', { path });
+        const buf = new Uint8Array(bytes);
+        const text = decodeBytes(buf);
+        const res = maskText(text, { types: RULES.map((r) => r.type), mode, custom: [] });
+        const outName = path + '.masked.txt';
+        await invoke('write_file', { path: outName, data: Array.from(new TextEncoder().encode(res.text)) });
+        done += 1;
+        total += res.count;
+      }
+      setMsg(`已脱敏 ${done} 个文本/代码文件，共替换 ${total} 处；请检查密钥/密码/内网IP是否已清除`);
       return;
     }
 
-    // 表格
+    // 表格：仅处理第一个文件
+    const path = paths[0];
+    const bytes = await invoke<number[]>('read_file', { path });
+    const buf = new Uint8Array(bytes);
     const wb = XLSX.read(buf, { type: 'array' });
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows: string[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
@@ -55,7 +79,7 @@ export default function FileMode() {
       else if (/(地址|addr|address)/.test(lower)) guessed[i] = 'mask';
     });
     setColModes(guessed);
-    setMsg(`已加载 ${rows.length} 行，自动识别 ${Object.keys(guessed).length} 个敏感列`);
+    setMsg(`已加载 ${rows.length} 行，自动识别 ${Object.keys(guessed).length} 个敏感列${paths.length > 1 ? '（多选时仅处理第一个表格文件）' : ''}`);
   };
 
   const applyAndExport = async () => {
