@@ -3,6 +3,7 @@ import { useState } from 'react';
 // @ts-ignore
 import { invoke } from '@tauri-apps/api/core';
 import SafetyBanner from './SafetyBanner';
+import { addHistoryEntry } from '../history';
 
 const PROMPT = '请将以下文本中的敏感信息（手机号、身份证、姓名、地址、银行卡、邮箱等）进行脱敏，仅做脱敏不要改写其他内容，保留原始结构与格式：\n';
 const DEFAULT_EXPORT_NAME = 'model-output.txt';
@@ -18,11 +19,14 @@ export default function ModelMode() {
   const run = async () => {
     setErr('');
     setMsg('');
+    const start = Date.now();
     const body = JSON.stringify({ model, prompt: PROMPT + input, stream: false });
     try {
       const res = await invoke<string>('proxy_local', { url: endpoint, body });
       const json = JSON.parse(res);
       setOutput(json.response ?? res);
+      // 记录历史（types 记模型名；模型输出无法精确计数处数，count 记 0）
+      addHistoryEntry({ mode: 'model', types: [model], count: 0, durationMs: Date.now() - start });
     } catch (e) {
       setErr(String(e));
     }

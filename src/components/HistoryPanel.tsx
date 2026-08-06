@@ -23,8 +23,10 @@ export default function HistoryPanel() {
 
   const onExportLogs = async () => {
     try {
-      const path = await exportLogs();
-      setMsg(path ? `日志已导出: ${path}` : '导出取消');
+      const res = await exportLogs();
+      if (res.ok) setMsg(`日志已导出: ${res.path}`);
+      else if (res.reason === 'empty') setMsg('暂无日志可导出');
+      else setMsg('导出取消');
     } catch (e) {
       setMsg(`导出失败: ${String(e)}`);
     }

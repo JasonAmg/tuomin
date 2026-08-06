@@ -4,6 +4,7 @@ import { maskText, collectSpans } from '../engine/masker';
 import { RULES } from '../engine/rules';
 import type { BuiltinType, MaskSpanDetail } from '../engine/types';
 import { useAppConfig } from '../context/AppConfigContext';
+import { addHistoryEntry } from '../history';
 import RuleManager from './RuleManager';
 import DetectPreview from './DetectPreview';
 import DiffView from './DiffView';
@@ -20,10 +21,13 @@ export default function TextMode() {
   const [showDiff, setShowDiff] = useState(false);
 
   const run = () => {
+    const start = Date.now();
     const res = maskText(input, { types: selectedTypes, mode, custom: customRules });
     setOutput(res.text);
     setCount(res.count);
     setShowDiff(false);
+    // 记录历史（仅元数据，不含内容）
+    addHistoryEntry({ mode: 'text', types: selectedTypes, count: res.count, durationMs: Date.now() - start });
   };
 
   const detect = () => {

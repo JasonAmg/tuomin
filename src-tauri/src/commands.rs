@@ -15,8 +15,10 @@ pub fn write_file(path: String, data: Vec<u8>) -> Result<(), String> {
 #[tauri::command]
 pub fn read_file_chunk(path: String, offset: usize, size: usize) -> Result<Vec<u8>, String> {
     let data = fs::read(PathBuf::from(&path)).map_err(|e| e.to_string())?;
-    let end = (offset + size).min(data.len());
-    Ok(data[offset..end].to_vec())
+    // clamp 边界，避免 offset > len 或 offset+size 越界时切片 panic
+    let start = offset.min(data.len());
+    let end = offset.saturating_add(size).min(data.len());
+    Ok(data[start..end].to_vec())
 }
 
 #[tauri::command]

@@ -93,8 +93,8 @@ export default function FileMode() {
   /** 脱敏选项：类型/方式/自定义规则统一来自共享配置 */
   const opts = { types: selectedTypes, mode, custom: customRules };
 
-  /** 写文件前统一覆盖确认（设计 §8.5）：file_exists → ask → write_file */
-  const writeWithConfirm = async (path: string, data: number[]): Promise<boolean> => {
+  /** 覆盖确认（设计 §8.5）：file_exists → ask；确认后才允许写 */
+  const confirmOverwrite = async (path: string): Promise<boolean> => {
     try {
       const exists = await invoke<boolean>('file_exists', { path });
       if (exists) {
@@ -104,14 +104,27 @@ export default function FileMode() {
     } catch {
       // file_exists 失败时继续直接写，避免阻断主流程
     }
+    return true;
+  };
+
+  /** 写文件前统一覆盖确认：file_exists → ask → write_file */
+  const writeWithConfirm = async (path: string, data: number[]): Promise<boolean> => {
+    if (!(await confirmOverwrite(path))) return false;
     await invoke('write_file', { path, data });
     return true;
   };
 
-  /** 大文件分块脱敏（分块语义与旧版一致；单块内正则跨块边界可能漏检，属已知限制） */
-  const maskLargeFile = async (path: string): Promise<number> => {
+  /**
+   * 大文件分块脱敏（分块语义与旧版一致；单块内正则跨块边界可能漏检，属已知限制）。
+   * 覆盖确认与 writeWithConfirm 一致：先 file_exists + ask，取消则返回 null（不写、不记日志）。
+   */
+  const maskLargeFile = async (path: string): Promise<number | null> => {
     const size = await invoke<number>('file_size', { path });
     const out = buildOutputName(path);
+    if (!(await confirmOverwrite(out))) {
+      setProgress(null);
+      return null;
+    }
     await invoke('write_file', { path: out, data: [] }); // 清空旧输出，避免 append 追加
     let offset = 0;
     let carry = '';
@@ -175,8 +188,11 @@ export default function FileMode() {
     for (const path of textPaths) {
       const size = await invoke<number>('file_size', { path });
       if (size > CHUNK_SIZE) {
-        textTotal += await maskLargeFile(path);
-        textDone += 1;
+        const n = await maskLargeFile(path);
+        if (n !== null) {
+          textDone += 1;
+          textTotal += n;
+        }
         continue;
       }
       const bytes = await invoke<number[]>('read_file', { path });
@@ -326,13 +342,18 @@ export default function FileMode() {
     const exported: string[] = [];
 
     for (const [path, tfs] of byPath) {
+      // 按 path 单独累计处数，避免跨文件累计写入日志
+      let pathCount = 0;
       const maskedSheets = tfs.map((tf) => {
         const cfg = colConfigs[tf.path] ?? {};
         const res = maskTable(tf.rows, cfg, opts);
-        totalCount += res.count;
+        pathCount += res.count;
         return { sheetName: tf.sheetName, rows: res.rows };
       });
+      totalCount += pathCount;
 
+      // 统一成功判定：该路径全部目标文件写入成功才算成功
+      let ok = false;
       if (format === 'xlsx') {
         const wb = XLSX.utils.book_new();
         for (const ms of maskedSheets) {
@@ -346,13 +367,11 @@ export default function FileMode() {
           const chosen = await saveDialog('xlsx', outName);
           if (chosen) outName = chosen;
         }
-        if (await writeWithConfirm(outName, Array.from(out))) {
-          done += 1;
-          exported.push(outName);
-          addLogEntry({ fileName: path, rows: tfs[0].rows.length - 1, count: totalCount, durationMs: Date.now() - start });
-        }
+        ok = await writeWithConfirm(outName, Array.from(out));
+        if (ok) exported.push(outName);
       } else {
         const multiSheet = tfs.length > 1;
+        const written: string[] = [];
         for (const ms of maskedSheets) {
           const ws = XLSX.utils.aoa_to_sheet(ms.rows);
           const csvText = XLSX.utils.sheet_to_csv(ws);
@@ -363,11 +382,17 @@ export default function FileMode() {
             if (chosen) outName = chosen;
           }
           if (await writeWithConfirm(outName, Array.from(new TextEncoder().encode(csvText)))) {
-            done += 1;
-            exported.push(outName);
+            written.push(outName);
           }
         }
-        addLogEntry({ fileName: path, rows: tfs[0].rows.length - 1, count: totalCount, durationMs: Date.now() - start });
+        // 全部 sheet 写入成功才算该文件成功
+        ok = written.length === maskedSheets.length;
+        if (ok) exported.push(...written);
+      }
+
+      if (ok) {
+        done += 1;
+        addLogEntry({ fileName: path, rows: tfs[0].rows.length - 1, count: pathCount, durationMs: Date.now() - start });
       }
     }
 
@@ -399,6 +424,15 @@ export default function FileMode() {
     if (!masked) {
       return (
         <td key={ci} className="border p-1 font-mono whitespace-pre-wrap break-all">{cell.original}</td>
+      );
+    }
+    // 仅当掩码后文本与原文等长时，span 的原文偏移才与 masked 文本对齐，可安全高亮；
+    // replace（或自定义替换）改变长度时按原偏移高亮会错位，此时只显示脱敏后文本。
+    if (cell.masked.length !== cell.original.length) {
+      return (
+        <td key={ci} className="border p-1 font-mono whitespace-pre-wrap break-all" title={`原值：${cell.original}`}>
+          {cell.masked}
+        </td>
       );
     }
     const parts: ReactNode[] = [];

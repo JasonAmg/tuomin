@@ -15,5 +15,3 @@ export const RULES: Rule[] = [
   { type: 'name', label: '姓名', regex: /[一-龥]{2,4}/g, priority: 30, mask: mask.maskName, replace: repl.replaceName },
   { type: 'address', label: '地址', regex: /[一-龥]{2,}(省|市|区|县|路|街|号|栋|单元|楼)/g, priority: 20, mask: (s) => s.replace(/[一-龥]/g, '*'), replace: () => '**[虚构地址]**' },
 ];
-
-export const RULE_MAP: Record<string, Rule> = Object.fromEntries(RULES.map((r) => [r.type, r]));
