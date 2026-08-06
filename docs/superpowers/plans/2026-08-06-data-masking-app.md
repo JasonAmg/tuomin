@@ -1062,6 +1062,31 @@ git commit -m "feat(ui): implement text masking panel"
 
 **Files:**
 - Create: `src/components/FileMode.tsx`
+- Modify: `src-tauri/Cargo.toml`（添加 `tauri-plugin-dialog = "2"`）
+- Modify: `src-tauri/src/lib.rs`（注册 dialog 插件）
+
+- [ ] **Step 0: Rust 端注册 dialog 插件（前端 open/save 对话框依赖）**
+
+`Cargo.toml` 的 `[dependencies]` 增加一行：
+```toml
+tauri-plugin-dialog = "2"
+```
+
+`lib.rs` 的 builder 增加插件注册：
+```rust
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::read_file,
+            commands::write_file
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+```
+
+Run: `cd src-tauri && source "$HOME/.cargo/env" && cargo check 2>&1 | tail -5`（Expected: Finished）
 
 - [ ] **Step 1: 实现文件脱敏面板（表格/文本/大文件路由 + 列配置 + 预览 + 导出）**
 
