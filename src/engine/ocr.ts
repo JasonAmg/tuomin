@@ -19,6 +19,8 @@ export async function ocrImage(data: Uint8Array): Promise<OcrResult> {
     langPath: './tessdata',
     workerPath: './tesseract/worker.min.js',
     corePath: './tesseract-core/',
+    gzip: true,
+    logger: (m) => console.log('[tesseract]', m),
   });
   // TS 5.7+ 下 Uint8Array 默认 ArrayBufferLike，与 BlobPart 不兼容，需断言
   const blob = new Blob([data as unknown as BlobPart], { type: 'image/png' });

@@ -116,7 +116,8 @@ async function maskImageRegions(
   words: OcrWord[],
   opts: MaskOptions,
 ): Promise<{ pngData: number[]; hitCount: number }> {
-  const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
+  // 不强制 MIME type，让浏览器按二进制内容解码，兼容 png/jpg/bmp 等多种格式
+  const blob = new Blob([bytes as unknown as BlobPart]);
   const img = await loadImageForCanvas(blob);
   try {
     const canvas = document.createElement('canvas');
@@ -294,7 +295,18 @@ export default function FileMode() {
     let imagePngOut = '';
     for (const path of imagePaths) {
       const bytes = await invoke<number[]>('read_file', { path });
-      const ocr = await ocrImage(new Uint8Array(bytes));
+      let ocr: Awaited<ReturnType<typeof ocrImage>>;
+      try {
+        ocr = await ocrImage(new Uint8Array(bytes));
+      } catch (e) {
+        setMsg(`图片 OCR 失败: ${shortName(path)}（${String(e)}）`);
+        console.error('ocrImage failed:', path, e);
+        continue;
+      }
+      if (!ocr.text || ocr.words.length === 0) {
+        setMsg(`图片未识别到文字: ${shortName(path)}`);
+        continue;
+      }
       const res = maskText(ocr.text, { types: selectedTypes, mode, custom: customRules });
       const outName = buildOutputName(path);
       if (await writeWithConfirm(outName, Array.from(new TextEncoder().encode(res.text)))) {
@@ -311,13 +323,17 @@ export default function FileMode() {
           custom: customRules,
         });
         const pngPath = `${path}.masked.png`;
+        if (hitCount === 0) {
+          setMsg(`图片已识别 ${ocr.words.length} 个区域，但未命中敏感规则；请检查类型选择`);
+        }
         if (await writeWithConfirm(pngPath, pngData)) {
           imageMaskedFiles += 1;
           imageMaskedTotal += hitCount;
           imagePngOut = pngPath;
         }
       } catch (e) {
-        console.warn('打码图生成失败:', path, e);
+        setMsg(`打码图生成失败: ${shortName(path)}（${String(e)}）`);
+        console.error('maskImageRegions failed:', path, e);
       }
     }
 
