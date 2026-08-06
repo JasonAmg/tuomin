@@ -11,6 +11,8 @@ import type { BuiltinType, MaskMode } from '../engine/types';
 
 type ColMode = 'keep' | 'mask' | 'replace';
 const TEXT_EXT = ['txt', 'sql', 'py', 'js', 'ts', 'json', 'log', 'xml', 'yaml'];
+const CHUNK_SIZE = 50 * 1024 * 1024; // 50MB
+const TYPES: BuiltinType[] = ['phone', 'idcard', 'email', 'bankcard', 'name', 'address'];
 
 function decodeBytes(buf: Uint8Array): string {
   try {
@@ -30,6 +32,34 @@ export default function FileMode() {
   const [colModes, setColModes] = useState<Record<number, ColMode>>({});
   const [mode] = useState<MaskMode>('mask');
   const [msg, setMsg] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
+
+  const maskLargeFile = async (path: string, mode: MaskMode) => {
+    const size = await invoke<number>('file_size', { path });
+    const out = path + '.masked.txt';
+    let offset = 0;
+    let carry = '';
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    while (offset < size) {
+      const bytes = await invoke<number[]>('read_file_chunk', { path, offset, size: CHUNK_SIZE });
+      const chunkText = carry + decoder.decode(new Uint8Array(bytes), { stream: true });
+      let split = chunkText.length;
+      const lastNewline = chunkText.lastIndexOf('\n');
+      if (lastNewline > -1) split = lastNewline + 1;
+      carry = chunkText.slice(split);
+      const res = maskText(chunkText.slice(0, split), { types: TYPES, mode, custom: [] });
+      await invoke('write_file_append', { path: out, data: Array.from(encoder.encode(res.text)) });
+      offset += bytes.length;
+      setProgress(Math.round((offset / size) * 100));
+    }
+    if (carry) {
+      const res = maskText(carry, { types: TYPES, mode, custom: [] });
+      await invoke('write_file_append', { path: out, data: Array.from(encoder.encode(res.text)) });
+    }
+    setProgress(null);
+    setMsg(`大文件已分块脱敏并保存: ${out}`);
+  };
 
   const pickFile = async () => {
     const selected = await open({ multiple: true, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT] }] });
@@ -43,6 +73,11 @@ export default function FileMode() {
       let done = 0;
       let total = 0;
       for (const path of textPaths) {
+        const fileSize = await invoke<number>('file_size', { path });
+        if (fileSize > CHUNK_SIZE) {
+          await maskLargeFile(path, mode);
+          continue;
+        }
         const bytes = await invoke<number[]>('read_file', { path });
         const buf = new Uint8Array(bytes);
         const text = decodeBytes(buf);
@@ -114,6 +149,14 @@ export default function FileMode() {
       <div className="flex gap-2 items-center">
         <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" onClick={pickFile}>选择文件</button>
         <button className="border px-3 py-1 rounded text-sm" onClick={applyAndExport}>导出脱敏结果</button>
+        {progress !== null && (
+          <div className="flex items-center gap-2">
+            <div className="w-40 h-2 bg-gray-200 rounded overflow-hidden">
+              <div className="h-full bg-blue-600 transition-all" style={{ width: `${progress}%` }} />
+            </div>
+            <span className="text-xs">{progress}%</span>
+          </div>
+        )}
         <span className="text-xs text-gray-500">{msg}</span>
       </div>
       {headers.length > 0 && (
