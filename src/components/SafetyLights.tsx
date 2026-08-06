@@ -42,7 +42,7 @@ const COMMON_SCENARIOS = [
   { name: '写邮件/通知', level: '放心', right: '只写公开信息与通用措辞', wrong: '附上未脱敏的附件或链接' },
 ];
 
-export default function SafetyLights() {
+export default function SafetyLights({ onCollapse }: { onCollapse?: () => void }) {
   const [open, setOpen] = useState(false);
   const bg = { red: 'bg-red-50 border-red-300', yellow: 'bg-yellow-50 border-yellow-300', green: 'bg-green-50 border-green-300' };
   const dot = { red: 'bg-red-500', yellow: 'bg-yellow-400', green: 'bg-green-500' };
@@ -51,7 +51,10 @@ export default function SafetyLights() {
     <div className="border rounded p-3 text-sm w-64 overflow-y-auto max-h-full">
       <div className="flex items-center justify-between">
         <span className="font-semibold">数据安全红绿灯</span>
-        <button className="text-xs text-blue-600" onClick={() => setOpen((o) => !o)}>{open ? '收起' : '展开指南'}</button>
+        <div className="flex items-center gap-2">
+          <button className="text-xs text-blue-600" onClick={() => setOpen((o) => !o)}>{open ? '收起' : '展开指南'}</button>
+          {onCollapse && <button className="text-xs text-gray-400 hover:text-gray-600" onClick={onCollapse} title="隐藏侧边栏">隐藏</button>}
+        </div>
       </div>
       <div className="mt-2 space-y-2">
         {LIGHTS.map((l) => (
