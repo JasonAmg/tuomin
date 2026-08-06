@@ -179,8 +179,13 @@ export default function FileMode() {
     try {
       const exists = await invoke<boolean>('file_exists', { path });
       if (exists) {
-        const ok = await ask(`文件已存在，是否覆盖？\n${path}`, { title: '覆盖确认', kind: 'warning' });
-        if (!ok) return false;
+        try {
+          const ok = await ask(`文件已存在，是否覆盖？\n${path}`, { title: '覆盖确认', kind: 'warning' });
+          if (!ok) return false;
+        } catch {
+          // 对话框权限/调用失败时，为避免阻断导出，默认允许覆盖写
+          console.warn('覆盖确认对话框失败，默认继续写入:', path);
+        }
       }
     } catch {
       // file_exists 失败时继续直接写，避免阻断主流程
@@ -435,8 +440,10 @@ export default function FileMode() {
       ? [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
       : [{ name: 'CSV', extensions: ['csv'] }];
     try {
-      return (await save({ defaultPath: defaultName, filters })) as string | null;
-    } catch {
+      const chosen = await save({ defaultPath: defaultName, filters });
+      return (chosen as string | null) ?? null;
+    } catch (e) {
+      console.warn('保存对话框失败，回退默认路径:', e);
       return null;
     }
   };
@@ -455,6 +462,16 @@ export default function FileMode() {
     const format = exportFormat;
     const start = Date.now();
     const opts = { types: selectedTypes, mode, custom: customRules };
+
+    try {
+      await doExport(format, opts, start);
+    } catch (e) {
+      console.error('导出异常:', e);
+      setMsg(`导出失败: ${String(e)}`);
+    }
+  };
+
+  const doExport = async (format: ExportFormat, opts: MaskOptions, start: number) => {
 
     const byPath = new Map<string, TableFile[]>();
     for (const f of files) {
