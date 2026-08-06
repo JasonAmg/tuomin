@@ -1,0 +1,55 @@
+// src/engine/types.ts
+
+/** 脱敏方式 */
+export type MaskMode = 'mask' | 'replace';
+
+/** 内置敏感类型标识 */
+export type BuiltinType =
+  | 'phone'
+  | 'idcard'
+  | 'bankcard'
+  | 'email'
+  | 'name'
+  | 'address'
+  | 'ip'
+  | 'plate'
+  | 'im'
+  | 'amount';
+
+/** 一条内置规则 */
+export interface Rule {
+  type: BuiltinType;
+  label: string;          // 中文标签
+  regex: RegExp;          // 匹配正则（全局）
+  priority: number;       // 数值越大优先级越高
+  mask: (match: string) => string;       // 掩码策略
+  replace: (match: string) => string;    // 假数据生成策略
+}
+
+/** 自定义规则 */
+export interface CustomRule {
+  id: string;
+  name: string;
+  pattern: string;        // 用户提供的正则源码
+  flags: string;          // 如 "g"
+  mode: MaskMode;
+  keepStart?: number;     // 掩码时保留前 N 位
+  keepEnd?: number;       // 掩码时保留后 N 位
+  replacement?: string;   // 替换模式使用的固定串
+  enabled: boolean;
+}
+
+/** 单个匹配片段 */
+export interface MatchSpan {
+  start: number;
+  end: number;
+  type: BuiltinType | 'custom';
+  ruleId?: string;
+  priority: number;
+}
+
+/** 脱敏结果 */
+export interface MaskResult {
+  text: string;
+  count: number;          // 替换处数
+}
