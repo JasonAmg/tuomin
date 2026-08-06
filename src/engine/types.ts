@@ -3,6 +3,9 @@
 /** 脱敏方式 */
 export type MaskMode = 'mask' | 'replace';
 
+/** 自定义规则的可视化类型（普通用户友好） */
+export type CustomRuleKind = 'keyword' | 'digits' | 'alnum' | 'prefix' | 'suffix' | 'regex';
+
 /** 内置敏感类型标识 */
 export type BuiltinType =
   | 'phone'
@@ -30,13 +33,15 @@ export interface Rule {
 export interface CustomRule {
   id: string;
   name: string;
-  pattern: string;        // 用户提供的正则源码
+  pattern: string;        // 底层正则源码（简单规则由程序自动生成）
   flags: string;          // 如 "g"
   mode: MaskMode;
   keepStart?: number;     // 掩码时保留前 N 位
   keepEnd?: number;       // 掩码时保留后 N 位
   replacement?: string;   // 替换模式使用的固定串
   enabled: boolean;
+  kind?: CustomRuleKind;  // 可视化规则类型（默认 regex，老规则兼容）
+  simpleValue?: string;   // 简单规则的值：关键字/长度/前缀/后缀
 }
 
 /** 单个匹配片段 */
