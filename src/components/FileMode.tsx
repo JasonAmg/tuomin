@@ -16,7 +16,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { maskText, type MaskOptions } from '../engine/masker';
 import { ocrImage, type OcrWord } from '../engine/ocr';
-import { guessColModes, maskTable, buildOutputName, type TableFile } from '../tableUtils';
+import { guessColModes, maskTable, fullMask, buildOutputName, type TableFile } from '../tableUtils';
 import { useAppConfig } from '../context/AppConfigContext';
 import { addLogEntry } from '../activityLog';
 import { addHistoryEntry } from '../history';
@@ -568,6 +568,7 @@ export default function FileMode() {
           const c = cell == null ? '' : String(cell);
           const cm = cfg[ci];
           if (!cm || cm === 'keep') return { original: c, masked: c, spans: [] };
+          if (cm === 'full') return { original: c, masked: fullMask(c), spans: [] };
           const res = maskText(c, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });
           return { original: c, masked: res.text, spans: res.spans };
         }),
@@ -677,6 +678,7 @@ export default function FileMode() {
                         <option value="keep">保留</option>
                         <option value="mask">掩码</option>
                         <option value="replace">替换</option>
+                        <option value="full">整列打码</option>
                       </select>
                       {activeHints[i] && <div className="text-[10px] text-amber-600 mt-0.5">{activeHints[i]}</div>}
                     </th>

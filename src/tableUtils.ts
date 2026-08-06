@@ -3,6 +3,7 @@
 import type { BuiltinType, ColMode } from './engine/types';
 import type { MaskOptions } from './engine/masker';
 import { collectSpans, maskText } from './engine/masker';
+import { COLUMN_RULES } from './engine/columnRules';
 
 /** 表格文件模型：rows 为全量行（含表头行 rows[0]），废弃"只留 preview"的做法 */
 export interface TableFile {
@@ -19,20 +20,6 @@ export const SAMPLE_LIMIT = 10;
 /** 命中率 > 50% 即标记 mask */
 export const SAMPLE_RATIO = 0.5;
 
-/** 表头关键词（中文按包含匹配；英文短词按整词匹配避免误伤，如 id 不匹配 valid） */
-const HEADER_KEYWORDS: Array<{ label: string; keywords: string[] }> = [
-  { label: '手机号', keywords: ['手机', '手机号', '电话', '联系电话', 'phone', 'mobile', 'telephone', 'cellphone', 'tel'] },
-  { label: '身份证', keywords: ['身份证', '身份证号', '证件号', 'idcard', 'identity', 'userid', 'uid', 'id'] },
-  { label: '银行卡', keywords: ['银行卡', '银行卡号', '卡号', 'bankcard', 'cardno', 'bank', 'account', 'card'] },
-  { label: '邮箱', keywords: ['邮箱', '电子邮件', 'email', 'mail'] },
-  { label: '姓名', keywords: ['姓名', '名字', 'name', 'fullname', 'username'] },
-  { label: '地址', keywords: ['地址', '住址', 'address', 'addr'] },
-  { label: 'IP', keywords: ['ip', 'ip地址', 'ipaddress'] },
-  { label: '车牌', keywords: ['车牌', '车牌号', 'plate', 'license'] },
-  { label: 'QQ/微信', keywords: ['qq', '微信', 'wechat', 'q号'] },
-  { label: '金额', keywords: ['金额', '价格', 'amount', 'price', 'total'] },
-];
-
 /** 判断表头是否命中某组关键词：ASCII 短词（≤4 位）按整词匹配，其余按子串包含 */
 function headerMatches(header: string, keywords: string[]): boolean {
   const h = header.toLowerCase();
@@ -47,8 +34,8 @@ function headerMatches(header: string, keywords: string[]): boolean {
 }
 
 /**
- * 列识别（P1-4）：
- * 1) 表头关键词匹配（手机/身份证/邮箱/银行卡/姓名/地址/IP/车牌/QQ微信/金额，中英文）
+ * 列识别（P1-4，规则来源见 src/engine/columnRules.ts）：
+ * 1) 表头关键词匹配（命中规则库，按 strategy 标 'mask' 或 'full'）
  * 2) 内容采样：对未命中表头的列取前 SAMPLE_LIMIT 个非空单元格，用 SAMPLE_TYPES 跑 collectSpans，
  *    命中率 > SAMPLE_RATIO 则标记 'mask'（排除 amount/name/address 防误伤）
  * 返回 modes（默认全部 keep）与 hints（用于 UI 展示"为什么标这一列"）。
@@ -65,19 +52,20 @@ export function guessColModes(headers: string[], sampleRows: string[][]): {
     modes[i] = 'keep';
   }
 
-  // 1) 表头关键词匹配
+  // 1) 表头关键词匹配：命中规则库 → 按 strategy 标 'mask' / 'full'
   for (let i = 0; i < headers.length; i++) {
     const header = headers[i] ?? '';
-    const hit = HEADER_KEYWORDS.find((h) => headerMatches(header, h.keywords));
+    const hit = COLUMN_RULES.find((r) => headerMatches(header, r.keywords));
     if (hit) {
-      modes[i] = 'mask';
-      hints[i] = `表头「${header}」命中${hit.label}`;
+      const mode: ColMode = hit.strategy === 'full' ? 'full' : 'mask';
+      modes[i] = mode;
+      hints[i] = `表头「${header}」命中${hit.label}（${hit.strategy === 'full' ? '整列打码' : '类型脱敏'}）`;
     }
   }
 
-  // 2) 内容采样（仅未命中表头的列）
+  // 2) 内容采样（仅未命中表头的列；mask / full 均已标记，跳过）
   for (let i = 0; i < headers.length; i++) {
-    if (modes[i] === 'mask') continue;
+    if (modes[i] !== 'keep') continue;
     const cells: string[] = [];
     for (const row of sampleRows) {
       const raw = row[i];
@@ -102,9 +90,19 @@ export function guessColModes(headers: string[], sampleRows: string[][]): {
 }
 
 /**
+ * 整列打码：保持长度，逐码位替换为 '*'（自由文本列如厂名/区域名无法被结构化类型匹配时使用）。
+ * 空串原样返回。
+ */
+export function fullMask(s: string): string {
+  if (s === '') return '';
+  return [...s].map(() => '*').join('');
+}
+
+/**
  * 全量行掩码（P0-2 核心）：
  * - rows[0] 视为表头行，原样保留（不掩码表头）；
- * - 从第 2 行起逐单元格按列配置处理：keep → 原样；mask → mode='mask'；replace → mode='replace'；
+ * - 从第 2 行起逐单元格按列配置处理：
+ *     keep  → 原样；mask → 全局选中类型掩码；replace → 全局选中类型替换；full → 整列打码（见 fullMask）；
  * - 选中类型与自定义规则全集同时作用于每个单元格（types/custom 来自 opts）。
  * 返回新 rows（与输入行数一致）与总替换处数。
  */
@@ -128,6 +126,12 @@ export function maskTable(
       const cm = colModes[ci];
       if (!cm || cm === 'keep') {
         newRow.push(cell);
+        continue;
+      }
+      if (cm === 'full') {
+        // 整列打码：保持长度替换为 *，按单元格计 1 处
+        newRow.push(fullMask(cell));
+        if (cell !== '') count += 1;
         continue;
       }
       const res = maskText(cell, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });

@@ -67,7 +67,7 @@ export interface MaskResult {
 }
 
 /** 表格列处理方式（列配置下拉选项） */
-export type ColMode = 'keep' | 'mask' | 'replace';
+export type ColMode = 'keep' | 'mask' | 'replace' | 'full';
 
 /** 输入安全检查结果 */
 export interface SafetyCheckResult {
