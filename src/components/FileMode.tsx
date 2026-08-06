@@ -14,8 +14,8 @@ import { open, save, ask } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 // @ts-ignore
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { maskText } from '../engine/masker';
-import { ocrImage } from '../engine/ocr';
+import { maskText, type MaskOptions } from '../engine/masker';
+import { ocrImage, type OcrWord } from '../engine/ocr';
 import { guessColModes, maskTable, buildOutputName, type TableFile } from '../tableUtils';
 import { useAppConfig } from '../context/AppConfigContext';
 import { addLogEntry } from '../activityLog';
@@ -70,6 +70,86 @@ function extOf(p: string): string {
 
 function shortName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
+}
+
+/** 图片解码结果：统一暴露原始尺寸与可绘制源（createImageBitmap 或 HTMLImageElement） */
+interface LoadedImage {
+  width: number;
+  height: number;
+  source: CanvasImageSource;
+  close?: () => void;
+}
+
+/**
+ * 加载图片到可绘制对象：优先 createImageBitmap（WebView 现代实现），
+ * 失败/不可用时回退 new Image() + URL.createObjectURL（Tauri 旧 WebView 兼容）。
+ */
+async function loadImageForCanvas(blob: Blob): Promise<LoadedImage> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(blob);
+      return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+    } catch (e) {
+      console.warn('createImageBitmap 失败，回退 HTMLImageElement 加载', e);
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('图片解码失败'));
+      img.src = url;
+    });
+    return { width: img.naturalWidth, height: img.naturalHeight, source: img };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * 图片打码：在 canvas 上重绘原图，并对每个命中敏感规则的 OCR 词 bbox 绘制实心遮挡块。
+ * 返回 PNG 字节数组（number[]）与敏感区域数量。
+ */
+async function maskImageRegions(
+  bytes: Uint8Array,
+  words: OcrWord[],
+  opts: MaskOptions,
+): Promise<{ pngData: number[]; hitCount: number }> {
+  const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
+  const img = await loadImageForCanvas(blob);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('无法创建 canvas 2D 上下文');
+    ctx.drawImage(img.source, 0, 0);
+
+    let hitCount = 0;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.92)'; // 纯黑近不透明遮挡
+    const PAD = 2; // 外扩像素，避免文字边缘露出
+    for (const word of words) {
+      const res = maskText(word.text, opts);
+      if (res.count === 0) continue;
+      // 2px 外扩 + 坐标 clamp 到图片边界
+      const x0 = Math.max(0, Math.floor(word.bbox.x0) - PAD);
+      const y0 = Math.max(0, Math.floor(word.bbox.y0) - PAD);
+      const x1 = Math.min(canvas.width, Math.ceil(word.bbox.x1) + PAD);
+      const y1 = Math.min(canvas.height, Math.ceil(word.bbox.y1) + PAD);
+      if (x1 <= x0 || y1 <= y0) continue;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      hitCount += 1;
+    }
+
+    const pngBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas.toBlob 返回 null'))), 'image/png');
+    });
+    const arr = new Uint8Array(await pngBlob.arrayBuffer());
+    return { pngData: Array.from(arr), hitCount };
+  } finally {
+    if (img.close) img.close();
+  }
 }
 
 export default function FileMode() {
@@ -208,22 +288,52 @@ export default function FileMode() {
 
     let imageDone = 0;
     let imageTotal = 0;
+    let imageMaskedFiles = 0;
+    let imageMaskedTotal = 0;
+    let imageTxtOut = '';
+    let imagePngOut = '';
     for (const path of imagePaths) {
       const bytes = await invoke<number[]>('read_file', { path });
-      const text = await ocrImage(new Uint8Array(bytes));
-      const res = maskText(text, { types: selectedTypes, mode, custom: customRules });
+      const ocr = await ocrImage(new Uint8Array(bytes));
+      const res = maskText(ocr.text, { types: selectedTypes, mode, custom: customRules });
       const outName = buildOutputName(path);
       if (await writeWithConfirm(outName, Array.from(new TextEncoder().encode(res.text)))) {
         imageDone += 1;
         imageTotal += res.count;
+        imageTxtOut = outName;
         addLogEntry({ fileName: path, count: res.count, durationMs: 0 });
+      }
+      // 打码图输出：对命中敏感规则的 OCR 词区域绘制实心遮挡块，保存 <path>.masked.png
+      try {
+        const { pngData, hitCount } = await maskImageRegions(new Uint8Array(bytes), ocr.words, {
+          types: selectedTypes,
+          mode,
+          custom: customRules,
+        });
+        const pngPath = `${path}.masked.png`;
+        if (await writeWithConfirm(pngPath, pngData)) {
+          imageMaskedFiles += 1;
+          imageMaskedTotal += hitCount;
+          imagePngOut = pngPath;
+        }
+      } catch (e) {
+        console.warn('打码图生成失败:', path, e);
       }
     }
 
     if (textPaths.length > 0 || imagePaths.length > 0) {
       const msgs: string[] = [];
       if (textPaths.length > 0) msgs.push(textDone > 0 ? `文本/代码 ${textDone} 个，共替换 ${textTotal} 处` : '文本/代码文件未写入（已取消覆盖）');
-      if (imageDone > 0) msgs.push(`图片 OCR ${imageDone} 个，共替换 ${imageTotal} 处`);
+      if (imageDone > 0 || imageMaskedFiles > 0) {
+        if (imagePaths.length === 1 && imageDone === 1 && imageMaskedFiles === 1) {
+          msgs.push(`OCR 完成：脱敏文本 → ${shortName(imageTxtOut)}；打码图 → ${shortName(imagePngOut)}（${imageMaskedTotal} 处敏感区域）`);
+        } else {
+          const parts: string[] = [];
+          if (imageDone > 0) parts.push(`脱敏文本 ${imageDone} 个，共替换 ${imageTotal} 处`);
+          if (imageMaskedFiles > 0) parts.push(`打码图 ${imageMaskedFiles} 个（${imageMaskedTotal} 处敏感区域）`);
+          msgs.push(`图片 OCR 完成：${parts.join('；')}`);
+        }
+      }
       setMsg(`已脱敏：${msgs.join('；')}；请检查密钥/密码/内网IP是否已清除`);
     }
 
