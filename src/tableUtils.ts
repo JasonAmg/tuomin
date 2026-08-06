@@ -1,7 +1,16 @@
 // src/tableUtils.ts
 // 表格列识别与掩码的纯函数工具（可被 Vitest 单测，不碰 React/DOM）。
 import type { BuiltinType, ColMode } from './engine/types';
-import { collectSpans } from './engine/masker';
+import type { MaskOptions } from './engine/masker';
+import { collectSpans, maskText } from './engine/masker';
+
+/** 表格文件模型：rows 为全量行（含表头行 rows[0]），废弃"只留 preview"的做法 */
+export interface TableFile {
+  path: string;
+  sheetName: string;
+  headers: string[];
+  rows: string[][];
+}
 
 /** 内容采样仅用低噪音类型：避免 amount/name/address 在纯数字/中文列上误报 */
 export const SAMPLE_TYPES: BuiltinType[] = ['phone', 'idcard', 'bankcard', 'email', 'ip', 'plate', 'im'];
@@ -90,4 +99,57 @@ export function guessColModes(headers: string[], sampleRows: string[][]): {
   }
 
   return { modes, hints };
+}
+
+/**
+ * 全量行掩码（P0-2 核心）：
+ * - rows[0] 视为表头行，原样保留（不掩码表头）；
+ * - 从第 2 行起逐单元格按列配置处理：keep → 原样；mask → mode='mask'；replace → mode='replace'；
+ * - 选中类型与自定义规则全集同时作用于每个单元格（types/custom 来自 opts）。
+ * 返回新 rows（与输入行数一致）与总替换处数。
+ */
+export function maskTable(
+  rows: string[][],
+  colModes: Record<number, ColMode>,
+  opts: MaskOptions,
+): { rows: string[][]; count: number } {
+  const out: string[][] = [];
+  let count = 0;
+  for (let ri = 0; ri < rows.length; ri++) {
+    const row = rows[ri] ?? [];
+    if (ri === 0) {
+      // 表头行原样保留
+      out.push(row);
+      continue;
+    }
+    const newRow: string[] = [];
+    for (let ci = 0; ci < row.length; ci++) {
+      const cell = row[ci] ?? '';
+      const cm = colModes[ci];
+      if (!cm || cm === 'keep') {
+        newRow.push(cell);
+        continue;
+      }
+      const res = maskText(cell, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });
+      newRow.push(res.text);
+      count += res.count;
+    }
+    out.push(newRow);
+  }
+  return { rows: out, count };
+}
+
+/**
+ * 保留原扩展名（P1-5）：
+ * - 'a/b.py' → 'a/b.masked.py'；'a.xlsx' → 'a.masked.xlsx'；'a.csv' → 'a.masked.csv'；
+ * - 无扩展名 → 'a.masked.txt'（隐藏文件如 '.env' 视为无扩展名）；
+ * - 传入 newExt 时用 newExt 替换原扩展名（表格导出 csv/xlsx 切换用，如 'a.xlsx' + 'csv' → 'a.masked.csv'）。
+ */
+export function buildOutputName(path: string, newExt?: string): string {
+  const dot = path.lastIndexOf('.');
+  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  const hasExt = dot > slash && dot > 0 && dot < path.length - 1;
+  const base = hasExt ? path.slice(0, dot) : path;
+  const ext = newExt ?? (hasExt ? path.slice(dot + 1) : 'txt');
+  return `${base}.masked.${ext}`;
 }

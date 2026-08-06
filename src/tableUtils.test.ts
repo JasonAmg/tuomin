@@ -1,6 +1,8 @@
 // src/tableUtils.test.ts
 import { describe, it, expect } from 'vitest';
-import { guessColModes, SAMPLE_TYPES } from './tableUtils';
+import type { ColMode } from './engine/types';
+import type { MaskOptions } from './engine/masker';
+import { guessColModes, maskTable, SAMPLE_TYPES } from './tableUtils';
 
 describe('guessColModes', () => {
   it('表头关键词命中（中文）', () => {
@@ -63,5 +65,57 @@ describe('guessColModes', () => {
     expect(SAMPLE_TYPES).not.toContain('amount');
     expect(SAMPLE_TYPES).not.toContain('name');
     expect(SAMPLE_TYPES).not.toContain('address');
+  });
+});
+
+describe('maskTable', () => {
+  const OPTS: MaskOptions = { types: ['phone', 'idcard', 'name'], mode: 'mask', custom: [] };
+
+  it('全量行处理：keep 列原样、mask 列掩码、replace 列替换', () => {
+    const rows = [
+      ['手机号', '姓名', '备注'],
+      ['13812345678', '张三', '普通备注'],
+      ['13912345678', '李四', '另一行'],
+    ];
+    const colModes: Record<number, ColMode> = { 0: 'mask', 1: 'replace', 2: 'keep' };
+    const res = maskTable(rows, colModes, OPTS);
+    expect(res.rows[0]).toEqual(['手机号', '姓名', '备注']); // 表头原样
+    expect(res.rows[1][0]).toBe('138****5678');
+    expect(res.rows[1][1]).not.toBe('张三');
+    expect(res.rows[1][2]).toBe('普通备注');
+    expect(res.rows[2][0]).toBe('139****5678');
+    expect(res.rows[2][2]).toBe('另一行');
+  });
+
+  it('返回总替换处数 count 正确', () => {
+    const rows = [
+      ['手机号', '身份证'],
+      ['13812345678', '11010119900307601X'],
+      ['13912345678', '11010119900307602X'],
+    ];
+    const colModes: Record<number, ColMode> = { 0: 'mask', 1: 'mask' };
+    const res = maskTable(rows, colModes, OPTS);
+    expect(res.count).toBe(4); // 2 行 × 2 列各命中 1 处
+  });
+
+  it('表头行即使列配置为 mask 也不被掩码', () => {
+    const rows = [['手机号'], ['13812345678']];
+    const colModes: Record<number, ColMode> = { 0: 'mask' };
+    const res = maskTable(rows, colModes, OPTS);
+    expect(res.rows[0][0]).toBe('手机号');
+  });
+
+  it('空配置 / 未配置列默认 keep 原样', () => {
+    const rows = [['h'], ['abc123']];
+    const res = maskTable(rows, {}, OPTS);
+    expect(res.rows[1][0]).toBe('abc123');
+    expect(res.count).toBe(0);
+  });
+
+  it('keep 列不参与计数', () => {
+    const rows = [['手机号', 'x'], ['13812345678', '13812345678']];
+    const colModes: Record<number, ColMode> = { 0: 'mask', 1: 'keep' };
+    const res = maskTable(rows, colModes, OPTS);
+    expect(res.count).toBe(1);
   });
 });
