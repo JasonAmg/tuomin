@@ -7,10 +7,12 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { maskText } from '../engine/masker';
 import { RULES } from '../engine/rules';
+import { ocrImage } from '../engine/ocr';
 import type { BuiltinType, MaskMode } from '../engine/types';
 
 type ColMode = 'keep' | 'mask' | 'replace';
 const TEXT_EXT = ['txt', 'sql', 'py', 'js', 'ts', 'json', 'log', 'xml', 'yaml'];
+const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'bmp'];
 const CHUNK_SIZE = 50 * 1024 * 1024; // 50MB
 const TYPES: BuiltinType[] = ['phone', 'idcard', 'email', 'bankcard', 'name', 'address'];
 
@@ -63,32 +65,52 @@ export default function FileMode() {
   };
 
   const pickFile = async () => {
-    const selected = await open({ multiple: true, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT] }] });
+    const selected = await open({ multiple: true, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT, ...IMAGE_EXT] }] });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
     if (paths.length === 0) return;
 
     // 文本/代码文件：逐个处理
     const textPaths = paths.filter((p) => TEXT_EXT.includes(p.split('.').pop()?.toLowerCase() ?? ''));
-    if (textPaths.length > 0) {
-      let done = 0;
-      let total = 0;
-      for (const path of textPaths) {
-        const fileSize = await invoke<number>('file_size', { path });
-        if (fileSize > CHUNK_SIZE) {
-          await maskLargeFile(path, mode);
-          continue;
-        }
-        const bytes = await invoke<number[]>('read_file', { path });
-        const buf = new Uint8Array(bytes);
-        const text = decodeBytes(buf);
-        const res = maskText(text, { types: RULES.map((r) => r.type), mode, custom: [] });
-        const outName = path + '.masked.txt';
-        await invoke('write_file', { path: outName, data: Array.from(new TextEncoder().encode(res.text)) });
-        done += 1;
-        total += res.count;
+    let textDone = 0;
+    let textTotal = 0;
+    for (const path of textPaths) {
+      const fileSize = await invoke<number>('file_size', { path });
+      if (fileSize > CHUNK_SIZE) {
+        await maskLargeFile(path, mode);
+        continue;
       }
-      setMsg(`已脱敏 ${done} 个文本/代码文件，共替换 ${total} 处；请检查密钥/密码/内网IP是否已清除`);
+      const bytes = await invoke<number[]>('read_file', { path });
+      const buf = new Uint8Array(bytes);
+      const text = decodeBytes(buf);
+      const res = maskText(text, { types: RULES.map((r) => r.type), mode, custom: [] });
+      const outName = path + '.masked.txt';
+      await invoke('write_file', { path: outName, data: Array.from(new TextEncoder().encode(res.text)) });
+      textDone += 1;
+      textTotal += res.count;
+    }
+
+    // 图片文件：逐个 OCR 并脱敏
+    const imagePaths = paths.filter((p) => IMAGE_EXT.includes(p.split('.').pop()?.toLowerCase() ?? ''));
+    let imageDone = 0;
+    let imageTotal = 0;
+    for (const path of imagePaths) {
+      const bytes = await invoke<number[]>('read_file', { path });
+      const buf = new Uint8Array(bytes);
+      const text = await ocrImage(buf);
+      const res = maskText(text, { types: TYPES, mode, custom: [] });
+      const outName = path + '.masked.txt';
+      await invoke('write_file', { path: outName, data: Array.from(new TextEncoder().encode(res.text)) });
+      imageDone += 1;
+      imageTotal += res.count;
+      setMsg(`图片 OCR 完成，脱敏文本已保存: ${outName}（${res.count} 处）`);
+    }
+
+    if (textPaths.length > 0 || imagePaths.length > 0) {
+      const msgs: string[] = [];
+      if (textPaths.length > 0) msgs.push(textDone > 0 ? `文本/代码 ${textDone} 个，共替换 ${textTotal} 处` : '文本/代码文件已分块脱敏');
+      if (imageDone > 0) msgs.push(`图片 OCR ${imageDone} 个，共替换 ${imageTotal} 处`);
+      setMsg(`已脱敏：${msgs.join('；')}；请检查密钥/密码/内网IP是否已清除`);
       return;
     }
 
