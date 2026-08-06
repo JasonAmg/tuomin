@@ -37,7 +37,10 @@ pub fn write_file_append(path: String, data: Vec<u8>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn proxy_local(url: String, body: String) -> Result<String, String> {
-    if !(url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1")) {
+    // 严格校验：解析 URL 后仅允许 localhost / 127.0.0.1 主机名
+    let parsed = reqwest::Url::parse(&url).map_err(|e| format!("地址无效: {e}"))?;
+    let host = parsed.host_str().ok_or_else(|| "地址缺少主机名".to_string())?;
+    if !(host == "localhost" || host == "127.0.0.1") {
         return Err("仅允许 localhost 本地模型地址，已拒绝非本地请求".into());
     }
     let client = reqwest::Client::new();
