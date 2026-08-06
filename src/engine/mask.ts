@@ -21,9 +21,12 @@ export function maskEmail(s: string): string {
   return head + '*'.repeat(Math.max(1, name.length - 1)) + domain;
 }
 
+const SURNAMES2 = ['欧阳', '司马', '诸葛', '上官', '东方', '皇甫', '尉迟', '公孙', '慕容', '长孙', '宇文', '司徒', '申屠', '令狐', '夏侯', '独孤', '轩辕', '闻人', '呼延', '万俟', '百里', '东郭', '南门', '西门', '南宫', '拓跋', '赫连', '濮阳', '钟离'];
+
 export function maskName(s: string): string {
   if (s.length <= 1) return s;
-  return s.slice(0, 1) + '*'.repeat(s.length - 1);
+  const head = SURNAMES2.includes(s.slice(0, 2)) ? 2 : 1;
+  return s.slice(0, head) + '*'.repeat(s.length - head);
 }
 
 export function maskIp(s: string): string {

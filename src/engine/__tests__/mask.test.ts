@@ -10,7 +10,7 @@ describe('mask strategies', () => {
     expect(maskIdCard('11010119900307601X')).toBe('110101********601X');
   });
   it('银行卡保留后4', () => {
-    expect(maskBankCard('6222021234567890123')).toBe('************0123');
+    expect(maskBankCard('6222021234567890123')).toBe('***************0123');
   });
   it('邮箱保留首字符与域名', () => {
     expect(maskEmail('alice@example.com')).toBe('a****@example.com');
@@ -23,7 +23,7 @@ describe('mask strategies', () => {
     expect(maskIp('192.168.1.100')).toBe('192.168.*.*');
   });
   it('车牌保留省份简称', () => {
-    expect(maskPlate('京A12345')).toBe('京*****');
+    expect(maskPlate('京A12345')).toBe('京******');
   });
   it('IM保留前2后2', () => {
     expect(maskIm('12345678')).toBe('12***78');
