@@ -4,6 +4,7 @@ import TextMode from './components/TextMode';
 import FileMode from './components/FileMode';
 import ModelMode from './components/ModelMode';
 import SafetyLights from './components/SafetyLights';
+import HistoryPanel from './components/HistoryPanel';
 import { AppConfigProvider } from './context/AppConfigContext';
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
               { key: 'text', label: '文本脱敏', node: <TextMode /> },
               { key: 'file', label: '文件脱敏', node: <FileMode /> },
               { key: 'model', label: '模型脱敏', node: <ModelMode /> },
+              { key: 'history', label: '历史记录', node: <HistoryPanel /> },
             ]} />
           </div>
         </div>
