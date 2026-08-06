@@ -8,6 +8,7 @@ pub fn run() {
             commands::write_file,
             commands::read_file_chunk,
             commands::file_size,
+            commands::file_exists,
             commands::write_file_append,
             commands::proxy_local
         ])

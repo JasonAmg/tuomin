@@ -25,6 +25,11 @@ pub fn file_size(path: String) -> Result<usize, String> {
 }
 
 #[tauri::command]
+pub fn file_exists(path: String) -> Result<bool, String> {
+    Ok(std::path::PathBuf::from(path).exists())
+}
+
+#[tauri::command]
 pub fn write_file_append(path: String, data: Vec<u8>) -> Result<(), String> {
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new()
