@@ -37,6 +37,7 @@ export default function FileMode() {
   const maskLargeFile = async (path: string, mode: MaskMode) => {
     const size = await invoke<number>('file_size', { path });
     const out = path + '.masked.txt';
+    await invoke('write_file', { path: out, data: [] }); // 清空旧输出，避免 append 追加
     let offset = 0;
     let carry = '';
     const decoder = new TextDecoder();
