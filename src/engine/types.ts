@@ -65,3 +65,39 @@ export interface MaskResult {
   count: number;          // 替换处数
   spans: MaskSpanDetail[]; // 按 start 升序，已去重叠
 }
+
+/** 表格列处理方式（列配置下拉选项） */
+export type ColMode = 'keep' | 'mask' | 'replace';
+
+/** 输入安全检查结果 */
+export interface SafetyCheckResult {
+  charCount: number;
+  redHits: string[];      // 命中的红灯关键词（去重）
+  redCount: number;
+}
+
+/** 本地操作历史条目（元数据，不含内容） */
+export interface HistoryEntry {
+  ts: string;             // ISO 8601
+  mode: 'text' | 'file' | 'model';
+  types: string[];
+  count: number;
+  outputPath?: string;
+  fileName?: string;
+  durationMs?: number;
+}
+
+/** 脱敏日志条目（不含敏感内容） */
+export interface LogEntry {
+  ts: string;
+  fileName: string;
+  rows?: number;
+  count: number;
+  durationMs: number;
+}
+
+/** diff 行 */
+export interface DiffLine {
+  type: 'same' | 'add' | 'remove';
+  text: string;
+}

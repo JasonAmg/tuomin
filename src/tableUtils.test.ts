@@ -1,0 +1,67 @@
+// src/tableUtils.test.ts
+import { describe, it, expect } from 'vitest';
+import { guessColModes, SAMPLE_TYPES } from './tableUtils';
+
+describe('guessColModes', () => {
+  it('表头关键词命中（中文）', () => {
+    const { modes, hints } = guessColModes(['手机号', '姓名', '备注'], []);
+    expect(modes[0]).toBe('mask');
+    expect(modes[1]).toBe('mask');
+    expect(modes[2]).toBe('keep');
+    expect(hints[0]).toContain('表头');
+  });
+
+  it('表头关键词命中（英文/金额）', () => {
+    const { modes } = guessColModes(['email', 'address', 'total'], []);
+    expect(modes[0]).toBe('mask');
+    expect(modes[1]).toBe('mask');
+    expect(modes[2]).toBe('mask');
+  });
+
+  it('短英文词不误伤（valid/ship/time 不含 id/ip/im）', () => {
+    const { modes } = guessColModes(['valid', 'ship', 'time'], []);
+    expect(modes[0]).toBe('keep');
+    expect(modes[1]).toBe('keep');
+    expect(modes[2]).toBe('keep');
+  });
+
+  it('内容采样命中（>50%）标 mask', () => {
+    const { modes, hints } = guessColModes(['col1'], [
+      ['13812345678'],
+      ['13912345678'],
+    ]);
+    expect(modes[0]).toBe('mask');
+    expect(hints[0]).toContain('内容采样命中 2/2');
+  });
+
+  it('内容采样未命中保持 keep', () => {
+    const { modes } = guessColModes(['col2'], [['hello'], ['world']]);
+    expect(modes[0]).toBe('keep');
+  });
+
+  it('内容采样恰 50% 不标 mask（>50% 才标）', () => {
+    const { modes } = guessColModes(['col3'], [['13812345678'], ['hello']]);
+    expect(modes[0]).toBe('keep');
+  });
+
+  it('内容采样排除 amount/name/address 防误伤', () => {
+    // 纯数字列：amount 正则本可命中，但被排除在 SAMPLE_TYPES 之外
+    const amountCol = guessColModes(['col4'], [['123.45'], ['67.89']]);
+    expect(amountCol.modes[0]).toBe('keep');
+    // 中文姓名列：name 正则本可命中，但被排除
+    const nameCol = guessColModes(['col5'], [['张三'], ['李四']]);
+    expect(nameCol.modes[0]).toBe('keep');
+  });
+
+  it('无任何命中时全部默认 keep', () => {
+    const { modes, hints } = guessColModes(['a', 'b', 'c'], [['x', 'y', 'z']]);
+    expect(modes).toEqual({ 0: 'keep', 1: 'keep', 2: 'keep' });
+    expect(hints).toEqual({});
+  });
+
+  it('SAMPLE_TYPES 不含 amount/name/address', () => {
+    expect(SAMPLE_TYPES).not.toContain('amount');
+    expect(SAMPLE_TYPES).not.toContain('name');
+    expect(SAMPLE_TYPES).not.toContain('address');
+  });
+});
