@@ -5,6 +5,7 @@ import type { MaskOptions } from './engine/masker';
 import { collectSpans, maskText } from './engine/masker';
 import { COLUMN_RULES } from './engine/columnRules';
 import { tokenize, DEFAULT_TOKEN_KEY } from './engine/tokenize';
+import { toSimplified } from './engine/chineseNormalize';
 
 /** 姓名类上下文指示词（与 name 正则保持同步） */
 const NAME_INDICATORS = ['姓名', '客户', '联系人', '收件人', '员工', '职工', '负责人', '经理', '主管', '主任', '会长', '主席', '老师', '师傅', '工号', '同志', '先生', '女士'];
@@ -110,9 +111,11 @@ export const SAMPLE_LIMIT = 10;
 /** 命中率 > 50% 即标记 mask */
 export const SAMPLE_RATIO = 0.5;
 
-/** 判断表头是否命中某组关键词：ASCII 短词（≤4 位）按整词匹配，其余按子串包含 */
+/** 判断表头是否命中某组关键词：ASCII 短词（≤4 位）按整词匹配，其余按子串包含。
+ *  表头先经繁体转简体，确保繁体列名也能命中简体关键词。
+ */
 function headerMatches(header: string, keywords: string[]): boolean {
-  const h = header.toLowerCase();
+  const h = toSimplified(header).toLowerCase();
   const tokens = h.split(/[^a-z0-9]+/).filter(Boolean);
   return keywords.some((kw) => {
     const k = kw.toLowerCase();
@@ -255,32 +258,35 @@ export function maskTable(
         if (cell !== '') count += 1;
         continue;
       }
-      // 未配置 或 'mask'/'replace'：对单元格跑激活规则集（全局默认掩码）
-      const isReplace = cm === 'replace';
-      // 表头含姓名指示词时，将表头作为上下文注入单元格匹配（解决独立姓名无上下文的问题）
-      const header = rows[headerRowIndex]?.[ci] ?? '';
-      const nameCtx = NAME_INDICATORS.find(ind => header.includes(ind));
-      const testText = nameCtx ? `${header} ${cell}` : cell;
-      const res = maskText(testText, { ...opts, mode: isReplace ? 'replace' : 'mask' });
-      if (isReplace && res.count === 0 && cell !== '') {
-        // 列模式「替换」未命中任何规则时，仅对含字母/数字的标识符类单元格做可逆 tokenize fallback，
-        // 避免「厂名/区域名称」等纯中文长文本变成乱码；纯中文单元格保持原样。
-        if (/[a-zA-Z0-9]/.test(cell)) {
+      if (cm === 'mask') {
+        // mask 列模式：整格统一掩码（不区分是否敏感数据）
+        newRow.push(cell === '' ? '' : fullMask(cell));
+        if (cell !== '') count += 1;
+        continue;
+      }
+      if (cm === 'replace') {
+        // replace 列模式：整格做可逆替换（不区分是否敏感数据）
+        if (cell === '') {
+          newRow.push('');
+        } else {
           const key = opts.tokenKey || DEFAULT_TOKEN_KEY;
           newRow.push(tokenize(cell, key));
           count += 1;
-        } else {
-          newRow.push(cell);
         }
-      } else {
-        // 若注入了表头上下文，从结果中提取单元格部分
-        if (nameCtx && res.text.startsWith(header)) {
-          newRow.push(res.text.slice(header.length).replace(/^\s+/, ''));
-        } else {
-          newRow.push(res.text);
-        }
-        count += res.count;
+        continue;
       }
+      // 未配置列：对单元格跑激活规则集（全局默认掩码，仍按敏感类型局部脱敏）
+      const header = rows[headerRowIndex]?.[ci] ?? '';
+      const nameCtx = NAME_INDICATORS.find(ind => toSimplified(header).includes(ind));
+      const testText = nameCtx ? `${header} ${cell}` : cell;
+      const res = maskText(testText, { ...opts, mode: 'mask' });
+      // 若注入了表头上下文，从结果中提取单元格部分
+      if (nameCtx && res.text.startsWith(header)) {
+        newRow.push(res.text.slice(header.length).replace(/^\s+/, ''));
+      } else {
+        newRow.push(res.text);
+      }
+      count += res.count;
     }
     out.push(newRow);
   }

@@ -13,6 +13,7 @@
 // 本模块为纯函数，不依赖 React / DOM / Tauri。
 
 import type { MaskSpanDetail, ResolvedRule, RiskLevel } from './types';
+import { toSimplified } from './chineseNormalize';
 
 export type { RiskLevel } from './types';
 
@@ -268,6 +269,8 @@ export function classifyText(
   rules?: ResolvedRule[],
 ): RiskState {
   const t = text == null ? '' : String(text);
+  // 繁体转简体后判定；命中位置按 1:1 对齐，展示仍取原文片段
+  const nt = toSimplified(t);
 
   // —— 关键词扫描：分离「等级判定用」和「展示用」——
   // 全量关键词命中（含泛词）：仅用于等级判定
@@ -279,7 +282,7 @@ export function classifyText(
 
   for (const cat of RED_CATEGORIES) {
     for (const kw of cat.keywords) {
-      if (kw && t.includes(kw)) {
+      if (kw && nt.includes(kw)) {
         hasRedKw = true;
         if (!CONTEXT_KEYWORDS.has(kw)) redKwHits.push(kw);
       }
@@ -287,7 +290,7 @@ export function classifyText(
   }
   for (const cat of YELLOW_CATEGORIES) {
     for (const kw of cat.keywords) {
-      if (kw && t.includes(kw)) {
+      if (kw && nt.includes(kw)) {
         hasYellowKw = true;
         if (!CONTEXT_KEYWORDS.has(kw)) yellowKwHits.push(kw);
       }
@@ -295,7 +298,7 @@ export function classifyText(
   }
   for (const cat of GREEN_CATEGORIES) {
     for (const kw of cat.keywords) {
-      if (kw && t.includes(kw)) greenKwHits.push(kw);
+      if (kw && nt.includes(kw)) greenKwHits.push(kw);
     }
   }
 
@@ -305,16 +308,17 @@ export function classifyText(
   for (const p of DIRECT_PATTERNS) {
     p.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = p.regex.exec(t)) !== null) {
+    while ((m = p.regex.exec(nt)) !== null) {
       if (m[0].length === 0) {
         p.regex.lastIndex++;
         continue;
       }
-      // 根据 pattern 的 risk 字段决定归入红/黄
+      // 根据 pattern 的 risk 字段决定归入红/黄；展示取原文对应切片
+      const original = t.slice(m.index, m.index + m[0].length);
       if (p.risk === 'yellow') {
-        yellowPatternHits.push(m[0]);
+        yellowPatternHits.push(original);
       } else {
-        redPatternHits.push(m[0]);
+        redPatternHits.push(original);
       }
     }
   }

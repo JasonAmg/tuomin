@@ -84,7 +84,7 @@ describe('guessColModes', () => {
 describe('maskTable', () => {
   const OPTS: MaskOptions = { types: ['phone', 'idcard', 'name'], mode: 'mask', custom: [] };
 
-  it('全量行处理：keep 列原样、mask 列掩码、replace 列替换', () => {
+  it('全量行处理：keep 列原样、mask 列整格掩码、replace 列整格替换', () => {
     const rows = [
       ['手机号', '姓名', '备注'],
       ['13812345678', '张三', '普通备注'],
@@ -93,10 +93,10 @@ describe('maskTable', () => {
     const colModes: Record<number, ColMode> = { 0: 'mask', 1: 'replace', 2: 'keep' };
     const res = maskTable(rows, colModes, OPTS);
     expect(res.rows[0]).toEqual(['手机号', '姓名', '备注']); // 表头原样
-    expect(res.rows[1][0]).toBe('138****5678');
-    expect(res.rows[1][1]).not.toBe('张三');
+    expect(res.rows[1][0]).toBe('***********'); // mask 整格打码
+    expect(res.rows[1][1]).not.toBe('张三'); // replace 整格 tokenize
     expect(res.rows[1][2]).toBe('普通备注');
-    expect(res.rows[2][0]).toBe('139****5678');
+    expect(res.rows[2][0]).toBe('***********');
     expect(res.rows[2][2]).toBe('另一行');
   });
 
@@ -121,7 +121,7 @@ describe('maskTable', () => {
   it('未配置列按全局默认掩码（命中规则即脱敏）', () => {
     const rows = [['h'], ['13812345678']];
     const res = maskTable(rows, {}, OPTS);
-    expect(res.rows[1][0]).toBe('138****5678'); // 未配置列也走全局默认掩码
+    expect(res.rows[1][0]).toBe('138****5678'); // 未配置列走敏感类型局部脱敏
     expect(res.count).toBe(1);
   });
 
@@ -132,7 +132,7 @@ describe('maskTable', () => {
     expect(res.count).toBe(1);
   });
 
-  it('replace 列未命中规则时 fallback 为可逆 tokenize（不同原始值 → 不同伪值）', () => {
+  it('replace 列对任意非空单元格整格 tokenize（不同原始值 → 不同伪值）', () => {
     const rows = [
       ['仓库系统别'],
       ['WH01'],
@@ -149,7 +149,7 @@ describe('maskTable', () => {
     expect(res.count).toBe(3); // 3 个非空单元格各计 1 处
   });
 
-  it('replace 列命中规则时仍优先走规则（不 fallback）', () => {
+  it('replace 列对命中规则的单元格也整格 tokenize（不再局部替换）', () => {
     const rows = [
       ['姓名'],
       ['张三'],
@@ -186,9 +186,10 @@ describe('maskTable', () => {
     const colModes: Record<number, ColMode> = { 0: 'mask', 1: 'replace' };
     const res = maskTable(rows, colModes, OPTS, 1);
     expect(res.rows[1]).toEqual(['手机号', '姓名']); // 指定表头行原样
-    expect(res.rows[2][0]).toBe('138****5678'); // 数据行被脱敏
-    // 大标题行（row0）作为数据行参与处理；未命中规则则原样
-    expect(res.rows[0][0]).toBe('Report Title');
+    expect(res.rows[2][0]).toBe('***********'); // mask 列整格打码
+    expect(res.rows[2][1]).not.toBe('张三'); // replace 列整格 tokenize
+    // 大标题行（row0）作为数据行参与处理；mask 列统一整格打码
+    expect(res.rows[0][0]).toBe('************');
   });
 });
 

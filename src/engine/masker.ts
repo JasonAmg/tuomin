@@ -3,6 +3,7 @@ import type { BuiltinType, MaskMode, MatchSpan, MaskResult, MaskSpanDetail, Cust
 import { RULES } from './rules';
 import { compileCustomRule, applyCustomRule, type CompiledCustomRule } from './customRule';
 import { applyStrategy, applyReplace } from './maskStrategy';
+import { toSimplified } from './chineseNormalize';
 
 export interface MaskOptions {
   /** 新模型：直接传入编译后的规则（来自 resolveActiveRules） */
@@ -34,6 +35,8 @@ function resolveLegacy(opts: MaskOptions): { enabledRules: typeof RULES; compile
 /** 统一收集原始命中片段（含 captureGroup 仅取捕获组的处理） */
 function collectRaw(text: string, opts: MaskOptions): RawMatch[] {
   const t = text == null ? '' : String(text);
+  // 繁体转简体后做匹配，span 位置按 1:1 字符对齐，最终 value 仍取原文
+  const nt = toSimplified(t);
   const raw: RawMatch[] = [];
 
   // —— 新模型：ResolvedRule[] ——
@@ -45,13 +48,13 @@ function collectRaw(text: string, opts: MaskOptions): RawMatch[] {
         : rule.regex;
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
-      while ((m = re.exec(t)) !== null) {
+      while ((m = re.exec(nt)) !== null) {
         if (m[0].length === 0) { re.lastIndex++; continue; }
         if (needIndices && m.indices && m.indices[rule.captureGroup]) {
           const [gs, ge] = m.indices[rule.captureGroup];
           raw.push({ start: gs, end: ge, type: 'custom', ruleId: rule.id, priority: rule.priority, value: t.slice(gs, ge), label: rule.name ?? rule.id });
         } else {
-          raw.push({ start: m.index, end: m.index + m[0].length, type: 'custom', ruleId: rule.id, priority: rule.priority, value: m[0], label: rule.name ?? rule.id });
+          raw.push({ start: m.index, end: m.index + m[0].length, type: 'custom', ruleId: rule.id, priority: rule.priority, value: t.slice(m.index, m.index + m[0].length), label: rule.name ?? rule.id });
         }
       }
     }
@@ -63,17 +66,17 @@ function collectRaw(text: string, opts: MaskOptions): RawMatch[] {
   for (const rule of enabledRules) {
     rule.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = rule.regex.exec(t)) !== null) {
+    while ((m = rule.regex.exec(nt)) !== null) {
       if (m[0].length === 0) { rule.regex.lastIndex++; continue; }
-      raw.push({ start: m.index, end: m.index + m[0].length, type: rule.type, priority: rule.priority, value: m[0], label: rule.label });
+      raw.push({ start: m.index, end: m.index + m[0].length, type: rule.type, priority: rule.priority, value: t.slice(m.index, m.index + m[0].length), label: rule.label });
     }
   }
   for (const cr of compiledCustom) {
     cr.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = cr.regex.exec(t)) !== null) {
+    while ((m = cr.regex.exec(nt)) !== null) {
       if (m[0].length === 0) { cr.regex.lastIndex++; continue; }
-      raw.push({ start: m.index, end: m.index + m[0].length, type: 'custom', ruleId: cr.id, priority: 1000, value: m[0], label: cr.name });
+      raw.push({ start: m.index, end: m.index + m[0].length, type: 'custom', ruleId: cr.id, priority: 1000, value: t.slice(m.index, m.index + m[0].length), label: cr.name });
     }
   }
   return raw;
