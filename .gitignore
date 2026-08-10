@@ -7,3 +7,6 @@ src-tauri/target
 .worktrees/
 src-tauri/gen
 *.timestamp-*.mjs
+# 更新签名私钥，切勿提交
+src-tauri/.updater-key
+src-tauri/.updater-key.pub

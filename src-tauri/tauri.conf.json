@@ -28,5 +28,15 @@
       }
     }
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZDNDRFRTUxRDg1OTUyMkIKUldRclVsbllVZTVFYkcya0tzQnQ3WDR5WmRHS1h3dUlsMExmMWhZWVNQTGZmcUFhSG5STGxEUFMK",
+      "endpoints": [
+        "https://github.com/JasonAmg/tuomin/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "perMachine"
+      }
+    }
+  }
 }
