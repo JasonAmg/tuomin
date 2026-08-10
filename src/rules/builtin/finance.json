@@ -1,0 +1,17 @@
+{
+  "format": "rulelib",
+  "version": "1.0",
+  "id": "finance",
+  "name": "财务规则库",
+  "author": "builtin",
+  "description": "对公账号/联行号/发票/交易流水等财务专属敏感数据（身份信息请同时激活通用库）",
+  "domain": "finance",
+  "builtin": true,
+  "rules": [
+    {"id":"fin.bankaccount","name":"对公银行账号","domain":"finance","category":"财务单据","regex":"\\b\\d{19}\\b","flags":"g","strategy":"keepEnd","keepEnd":4,"priority":90,"enabled":true,"builtin":true},
+    {"id":"fin.cnaps","name":"联行号/支付系统行号","domain":"finance","category":"财务单据","regex":"(?:联行号|支付系统行号|开户行行号)[:：]?\\s*(\\d{12})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":88,"enabled":true,"builtin":true},
+    {"id":"fin.invoicecode","name":"发票代码","domain":"finance","category":"税务票据","regex":"(?:发票代码)[:：]?\\s*(\\d{12})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":86,"enabled":true,"builtin":true},
+    {"id":"fin.invoiceno","name":"发票号码","domain":"finance","category":"税务票据","regex":"(?:发票号码|发票号)[:：]?\\s*(\\d{8})","flags":"gi","strategy":"keepEnd","keepEnd":3,"captureGroup":1,"priority":85,"enabled":true,"builtin":true},
+    {"id":"fin.serialno","name":"交易流水号/凭证号","domain":"finance","category":"财务单据","regex":"(?:流水号|交易流水|参考号|凭证号|交易号)[:：]?\\s*([A-Za-z0-9\\-]{10,32})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":84,"enabled":true,"builtin":true}
+  ]
+}

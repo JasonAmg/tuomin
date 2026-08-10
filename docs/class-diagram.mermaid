@@ -1,237 +1,81 @@
 classDiagram
-    direction LR
-
-    %% ===== 数据模型（engine/types.ts） =====
-    class MaskResult {
-        +string text
-        +number count
-        +MaskSpanDetail[] spans
-    }
-    class MaskSpanDetail {
-        +number start
-        +number end
-        +BuiltinType|"custom" type
-        +string? ruleId
-        +string label
-        +string value
-        +number length
-    }
-    class MaskOptions {
-        +BuiltinType[] types
-        +MaskMode mode
-        +CustomRule[] custom
-    }
-    class CustomRule {
+    class RuleDef {
         +string id
         +string name
-        +string pattern
+        +Domain domain
+        +string category
+        +string regex
         +string flags
-        +MaskMode mode
-        +number? keepStart
-        +number? keepEnd
-        +string? replacement
-        +boolean enabled
-    }
-    class Rule {
-        +BuiltinType type
-        +string label
-        +RegExp regex
+        +MaskStrategy strategy
+        +number keepFront
+        +number keepEnd
+        +number keepLocalFront
+        +number keepSegmentsFront
+        +string delimiter
+        +string replaceWith
+        +FakeKind fakeKind
+        +number captureGroup
         +number priority
-        +fn mask
-        +fn replace
+        +boolean enabled
+        +boolean builtin
     }
-    class TableFile {
-        +string path
-        +string sheetName
-        +string[] headers
-        +string[][] rows
+    class RuleLibrary {
+        +string format
+        +string version
+        +string id
+        +string name
+        +string author
+        +string description
+        +Domain domain
+        +boolean builtin
+        +RuleDef[] rules
     }
-    class ColMode {
-        <<enumeration>>
-        keep
-        mask
-        replace
+    class LibraryActivation {
+        +string[] activeLibraries
     }
-    class SafetyCheckResult {
-        +number charCount
-        +string[] redHits
-        +number redCount
+    class ResolvedRule {
+        +string id
+        +RegExp regex
+        +MaskStrategy strategy
+        +RuleParams params
+        +FakeKind fakeKind
+        +number captureGroup
+        +number priority
     }
-    class HistoryEntry {
-        +string ts
-        +string mode
-        +string[] types
-        +number count
-        +string? outputPath
-        +string? fileName
-        +number? durationMs
+    class OfficeMetaResult {
+        +string kind
+        +string outPath
+        +OfficeMetaField[] fields
+        +string[] removedCommentAuthors
+        +string[] removedRevisionAuthors
     }
-    class LogEntry {
-        +string ts
-        +string fileName
-        +number? rows
-        +number count
-        +number durationMs
+    class LibraryManager {
+        +loadBuiltinLibraries() RuleLibrary[]
+        +loadUserLibraries() RuleLibrary[]
+        +resolveActiveRules(active) ResolvedRule[]
+        +exportLibrary(lib) void
+        +importLibrary(json, opts) MergeResult
     }
-    class DiffLine {
-        +string type
-        +string text
+    class Masker {
+        +collectSpans(text, rules) MaskSpanDetail[]
+        +maskText(text, rules, mode) MaskResult
     }
-
-    %% ===== 引擎服务（纯函数） =====
-    class masker {
-        <<module>>
-        +collectSpans(text, opts) MaskSpanDetail[]
-        +maskText(text, opts) MaskResult
+    class MaskStrategyEngine {
+        +applyStrategy(rule, match) string
+        +applyReplace(rule, match) string
     }
-    class rules {
-        <<module>>
-        +RULES Rule[]
-        +RULE_MAP Record
-    }
-    class customRule {
-        <<module>>
-        +compileCustomRule(rule) CompiledCustomRule
-        +applyCustomRule(text, rule) string
-    }
-    class tableUtils {
-        <<module>>
-        +guessColModes(headers, rows) {modes, hints}
-        +maskTable(rows, colModes, opts) {rows, count}
-        +buildOutputName(path) string
-    }
-    class safety {
-        <<module>>
-        +RED_KEYWORDS string[]
-        +checkInput(text) SafetyCheckResult
-    }
-    class diff {
-        <<module>>
-        +diffLines(original, masked) DiffLine[]
-    }
-    class storage {
-        <<module>>
-        +STORAGE_KEYS
-        +loadJSON(key, fallback) T
-        +saveJSON(key, value) void
-        +appendJSON(key, entry, max) T[]
-    }
-    class history {
-        <<module>>
-        +addHistoryEntry(entry) void
-        +getHistory() HistoryEntry[]
-        +clearHistory() void
-    }
-    class activityLog {
-        <<module>>
-        +appendLog(entry) void
-        +getLog() LogEntry[]
-        +exportLogToFile() string|null
+    class AppConfigContext {
+        +string[] activeLibraries
+        +libraries: RuleLibrary[]
+        +migrateV1() void
+        +setActiveLibraries(ids) void
     }
 
-    %% ===== 共享配置 Context =====
-    class AppConfig {
-        +BuiltinType[] selectedTypes
-        +MaskMode mode
-        +CustomRule[] customRules
-        +Record colConfigs
-    }
-    class AppConfigProvider {
-        +AppConfig config
-        +setSelectedTypes(types) void
-        +setMode(mode) void
-        +setCustomRules(rules) void
-        +setColConfigsFor(path, cfg) void
-    }
-    class useAppConfig {
-        <<hook>>
-        +() AppConfigCtx
-    }
-
-    %% ===== 组件层 =====
-    class TextMode {
-        +run() void
-        +detect() void
-        +toggle(type) void
-        +copy() void
-        +clear() void
-    }
-    class FileMode {
-        +pickFile() void
-        +applyAndExport() void
-        +maskLargeFile(path, mode) void
-        +onDrop(paths) void
-    }
-    class ModelMode {
-        +run() void
-        +copy() void
-        +export() void
-    }
-    class RuleManager {
-        +CustomRule[] rules
-        +onChange(rules) void
-        +validate() void
-        +preview() void
-    }
-    class DetectPreview {
-        +string text
-        +MaskSpanDetail[] spans
-    }
-    class DiffView {
-        +string original
-        +string masked
-        +string mode
-    }
-    class HistoryPanel {
-        +HistoryEntry[] history
-        +LogEntry[] logs
-        +onClearHistory() void
-        +onExportLog() void
-    }
-    class SafetyBanner {
-        +string text
-    }
-    class SafetyLights {
-        +boolean open
-    }
-
-    %% ===== Tauri 后端 =====
-    class commands {
-        <<rust module>>
-        +read_file(path) Vec~u8~
-        +write_file(path, data) ()
-        +read_file_chunk(path, offset, size) Vec~u8~
-        +file_size(path) usize
-        +write_file_append(path, data) ()
-        +proxy_local(url, body) String
-        +file_exists(path) bool
-    }
-
-    %% ===== 关系 =====
-    MaskResult "1" --> "*" MaskSpanDetail : 包含
-    masker ..> MaskResult : 产出
-    masker ..> MaskOptions : 消费
-    masker ..> rules : 内置规则
-    masker ..> customRule : 自定义规则编译/应用
-    tableUtils ..> masker : 单元格掩码复用 collectSpans/maskText
-    tableUtils ..> ColMode : 列配置
-    FileMode ..> tableUtils : 全量掩码/列识别/扩展名
-    FileMode ..> TableFile : 维护
-    FileMode ..> commands : invoke 读写文件
-    TextMode ..> masker : 掩码/检测
-    TextMode ..> RuleManager : 自定义规则
-    ModelMode ..> commands : proxy_local
-    AppConfigProvider ..> storage : 持久化
-    AppConfigProvider ..> AppConfig : 状态
-    TextMode ..> useAppConfig : 读取配置
-    FileMode ..> useAppConfig : 读取配置
-    ModelMode ..> useAppConfig : 读取配置
-    history ..> storage : 持久化
-    activityLog ..> storage : 持久化
-    activityLog ..> commands : 导出日志文件
-    TextMode ..> safety : 输入检查
-    ModelMode ..> safety : 输入检查
-    TextMode ..> diff : diff 视图
-    ModelMode ..> diff : diff 视图
-    DetectPreview ..> MaskSpanDetail : 渲染高亮
-    commands ..> HistoryEntry : 记录元数据
+    RuleLibrary "1" *-- "many" RuleDef : contains
+    LibraryManager ..> RuleLibrary : loads
+    LibraryManager ..> ResolvedRule : compiles
+    Masker ..> ResolvedRule : consumes
+    Masker ..> MaskStrategyEngine : delegates
+    LibraryActivation ..> RuleLibrary : activates
+    AppConfigContext ..> LibraryManager : resolveActiveRules
+    OfficeMetaResult ..> RuleLibrary : produced by metadata strip

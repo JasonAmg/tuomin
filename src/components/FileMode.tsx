@@ -6,7 +6,7 @@
 // - 图片：OCR 分支；
 // - 拖拽：Tauri onDragDropEvent（HTML5 preventDefault 兜底阻止浏览器打开文件）；
 // - 类型/自定义规则统一来自 AppConfigContext（selectedTypes / customRules），不再用局部 TYPES 常量。
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 // @ts-ignore
 import { open, save, ask } from '@tauri-apps/plugin-dialog';
@@ -14,12 +14,20 @@ import { open, save, ask } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 // @ts-ignore
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { maskText, type MaskOptions } from '../engine/masker';
-import { ocrImage, type OcrWord } from '../engine/ocr';
-import { guessColModes, maskTable, fullMask, buildOutputName, type TableFile } from '../tableUtils';
+import { maskText, collectSpans, type MaskOptions } from '../engine/masker';
+import { resolveActiveRules } from '../engine/libraryManager';
+import { ocrImage } from '../engine/ocr';
+import { guessColModes, maskTable, fullMask, buildOutputName, detectHeaderRow, tableHeaders, type TableFile } from '../tableUtils';
+import { tokenize, DEFAULT_TOKEN_KEY } from '../engine/tokenize';
+import { maskImageRegions } from '../engine/imageMask';
+import { isMetaFile, stripDocumentMetadata } from '../engine/officeMeta';
+import { isOfficeContentDoc, processDocx, processPptx } from '../engine/officeContent';
 import { useAppConfig } from '../context/AppConfigContext';
 import { addLogEntry } from '../activityLog';
 import { addHistoryEntry } from '../history';
+import SafetyBanner from './SafetyBanner';
+import RedConfirmModal from './RedConfirmModal';
+import { classifyText, EMPTY_RISK, type RiskState } from '../engine/dataRisk';
 import type { ColMode, MaskSpanDetail } from '../engine/types';
 
 type ExportFormat = 'xlsx' | 'csv';
@@ -27,25 +35,11 @@ type ExportFormat = 'xlsx' | 'csv';
 const TEXT_EXT = ['txt', 'sql', 'py', 'js', 'ts', 'json', 'log', 'xml', 'yaml'];
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'bmp'];
 const TABLE_EXT = ['csv', 'xlsx', 'xls'];
+const DOC_EXT = ['doc', 'docx', 'ppt', 'pptx', 'pdf'];
 const CHUNK_SIZE = 50 * 1024 * 1024; // 50MB
 const PREVIEW_LIMIT = 11; // 预览前 10 行数据（不含表头）
 
-/** 命中类型 → 高亮底色（列级对比视图用） */
-const TYPE_COLORS: Record<string, string> = {
-  phone: '#fef08a',
-  idcard: '#fde68a',
-  bankcard: '#fecaca',
-  email: '#bbf7d0',
-  ip: '#a5f3fc',
-  plate: '#ddd6fe',
-  im: '#fbcfe8',
-  name: '#fde68a',
-  address: '#fecdd3',
-  amount: '#fef3c7',
-  custom: '#c4b5fd',
-};
-
-/** 预览单元格（脱敏前/后 + 命中明细，用于列级对比高亮） */
+/** 预览单元格（脱敏前/后 + 命中明细） */
 interface PreviewCell {
   original: string;
   masked: string;
@@ -72,107 +66,133 @@ function shortName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
 }
 
-/** 图片解码结果：统一暴露原始尺寸与可绘制源（createImageBitmap 或 HTMLImageElement） */
-interface LoadedImage {
-  width: number;
-  height: number;
-  source: CanvasImageSource;
-  close?: () => void;
-}
-
-/**
- * 加载图片到可绘制对象：优先 createImageBitmap（WebView 现代实现），
- * 失败/不可用时回退 new Image() + URL.createObjectURL（Tauri 旧 WebView 兼容）。
- */
-async function loadImageForCanvas(blob: Blob): Promise<LoadedImage> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bmp = await createImageBitmap(blob);
-      return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
-    } catch (e) {
-      console.warn('createImageBitmap 失败，回退 HTMLImageElement 加载', e);
-    }
-  }
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = new Image();
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('图片解码失败'));
-      img.src = url;
-    });
-    return { width: img.naturalWidth, height: img.naturalHeight, source: img };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/**
- * 图片打码：在 canvas 上重绘原图，并对每个命中敏感规则的 OCR 词 bbox 绘制实心遮挡块。
- * 返回 PNG 字节数组（number[]）与敏感区域数量。
- */
-async function maskImageRegions(
-  bytes: Uint8Array,
-  words: OcrWord[],
-  opts: MaskOptions,
-): Promise<{ pngData: number[]; hitCount: number }> {
-  // 不强制 MIME type，让浏览器按二进制内容解码，兼容 png/jpg/bmp 等多种格式
-  const blob = new Blob([bytes as unknown as BlobPart]);
-  const img = await loadImageForCanvas(blob);
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('无法创建 canvas 2D 上下文');
-    ctx.drawImage(img.source, 0, 0);
-
-    let hitCount = 0;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.92)'; // 纯黑近不透明遮挡
-    const PAD = 2; // 外扩像素，避免文字边缘露出
-    for (const word of words) {
-      const res = maskText(word.text, opts);
-      if (res.count === 0) continue;
-      // 2px 外扩 + 坐标 clamp 到图片边界
-      const x0 = Math.max(0, Math.floor(word.bbox.x0) - PAD);
-      const y0 = Math.max(0, Math.floor(word.bbox.y0) - PAD);
-      const x1 = Math.min(canvas.width, Math.ceil(word.bbox.x1) + PAD);
-      const y1 = Math.min(canvas.height, Math.ceil(word.bbox.y1) + PAD);
-      if (x1 <= x0 || y1 <= y0) continue;
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      hitCount += 1;
-    }
-
-    const pngBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas.toBlob 返回 null'))), 'image/png');
-    });
-    const arr = new Uint8Array(await pngBlob.arrayBuffer());
-    return { pngData: Array.from(arr), hitCount };
-  } finally {
-    if (img.close) img.close();
-  }
-}
-
 export default function FileMode() {
-  const { selectedTypes, mode, customRules, colConfigs, setColConfigsFor } = useAppConfig();
+  const { activeLibraries, mode, colConfigs, setColConfigsFor, colRules, setColRule, setLiveRisk } = useAppConfig();
+  // 激活库 → 编译后的规则集（文本/图片/大文件即时处理用固定算法；表格预览与导出按导出密钥）
+  const resolvedRules = useMemo(() => resolveActiveRules(activeLibraries), [activeLibraries]);
   const [files, setFiles] = useState<TableFile[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('xlsx');
   const [msg, setMsg] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
+  // 文档（Word/PPT/PDF）处理结果，用于在界面内展示预览/输出路径
+  const [docResults, setDocResults] = useState<{ in: string; out: string; type: 'content' | 'meta' }[]>([]);
+  // 导出密钥（可选）：导出时用此密钥做可逆替换，日后用同一密钥还原；留空使用内置固定算法
+  const [exportKey, setExportKey] = useState('');
+  /** 是否已完成检测 */
+  const [detected, setDetected] = useState(false);
+  /** 文件检测的风险状态摘要 */
+  const [fileRiskState, setFileRiskState] = useState<RiskState>(EMPTY_RISK);
+  /** 检测到的文件级风险详情：path → RiskState */
+  const fileRiskMapRef = useRef<Map<string, RiskState>>(new Map());
+  /** 红灯强制导出确认弹层 */
+  const [redConfirmOpen, setRedConfirmOpen] = useState(false);
 
   const active = files[activeIdx] ?? null;
   const activeColModes = useMemo<Record<number, ColMode>>(() => {
     if (!active) return {};
     return colConfigs[active.path] ?? {};
   }, [active, colConfigs]);
+  const activeHeaders = useMemo(() => (active ? tableHeaders(active) : []), [active]);
   const activeHints = useMemo<Record<number, string>>(() => {
     if (!active) return {};
-    return guessColModes(active.headers, active.rows.slice(1)).hints;
-  }, [active]);
+    return guessColModes(activeHeaders, active.rows.slice(active.headerRowIndex + 1), colRules).hints;
+  }, [active, activeHeaders, colRules]);
 
-  /** 脱敏选项：类型/方式/自定义规则统一来自共享配置 */
-  const opts = { types: selectedTypes, mode, custom: customRules };
+  /** 扫描单个文件的风险等级（用于检测 → 脱敏流程） */
+  const scanFileRisk = async (path: string): Promise<RiskState | null> => {
+    const ext = extOf(path);
+    try {
+      if (TABLE_EXT.includes(ext)) {
+        const bytes = await invoke<number[]>('read_file', { path });
+        const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' });
+        const texts: string[] = [];
+        for (const sheetName of wb.SheetNames) {
+          const ws = wb.Sheets[sheetName];
+          const rows: string[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          // 采样：表头 + 前 5 行数据
+          const sampleRows = rows.slice(0, Math.min(rows.length, 6));
+          for (const row of sampleRows) {
+            for (const cell of row) {
+              const s = String(cell ?? '');
+              if (s) texts.push(s);
+            }
+          }
+        }
+        if (texts.length === 0) return null;
+        const fullText = texts.join(' ');
+        const spans = collectSpans(fullText, { rules: resolvedRules, mode });
+        return classifyText(fullText, spans, resolvedRules);
+      } else if (TEXT_EXT.includes(ext)) {
+        const bytes = await invoke<number[]>('read_file', { path });
+        const text = decodeBytes(new Uint8Array(bytes));
+        const spans = collectSpans(text, { rules: resolvedRules, mode });
+        return classifyText(text, spans, resolvedRules);
+      } else if (IMAGE_EXT.includes(ext)) {
+        const bytes = await invoke<number[]>('read_file', { path });
+        const ocr = await ocrImage(new Uint8Array(bytes));
+        if (!ocr.text) return null;
+        const spans = collectSpans(ocr.text, { rules: resolvedRules, mode });
+        return classifyText(ocr.text, spans, resolvedRules);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  /** 对已加载文件执行检测：扫描风险等级，更新 liveRisk */
+  const detectFiles = async () => {
+    const allPaths = new Set<string>();
+    files.forEach((f) => allPaths.add(f.path));
+    const results: Map<string, RiskState> = new Map();
+    let worstLevel: import('../engine/types').RiskLevel = 'green';
+    const levelRank: Record<import('../engine/types').RiskLevel, number> = { green: 0, yellow: 1, red: 2 };
+    const allRedHits: string[] = [];
+    const allYellowHits: string[] = [];
+    const allGreenHits: string[] = [];
+
+    for (const path of allPaths) {
+      const state = await scanFileRisk(path);
+      if (state) {
+        results.set(path, state);
+        if (levelRank[state.level] > levelRank[worstLevel]) worstLevel = state.level;
+        if (state.level === 'red') allRedHits.push(...state.red.hits);
+        if (state.level === 'yellow') allYellowHits.push(...state.yellow.hits);
+        else allGreenHits.push(...state.green.hits);
+      }
+    }
+
+    // 合并为一个综合 RiskState
+    const merged: RiskState = {
+      level: worstLevel,
+      red: { hits: [...new Set(allRedHits)] },
+      yellow: { hits: [...new Set(allYellowHits)] },
+      green: { hits: [...new Set(allGreenHits)] },
+      message: worstLevel === 'red'
+        ? '检测到红灯数据，强制导出需确认（测试版）'
+        : worstLevel === 'yellow'
+          ? '检测到黄灯数据，脱敏后可用'
+          : '未检测到敏感数据，可放心使用',
+    };
+    setFileRiskState(merged);
+    fileRiskMapRef.current = results;
+    setDetected(true);
+    setLiveRisk(merged);
+
+    if (results.size === 0) {
+      setMsg('已加载文件（表格），未检测到可读内容的风险');
+    } else {
+      const fileCount = results.size;
+      const redCount = Array.from(results.values()).filter((r) => r.level === 'red').length;
+      const yellowCount = Array.from(results.values()).filter((r) => r.level === 'yellow').length;
+      if (redCount > 0) {
+        setMsg(`检测完成 ${fileCount} 个文件：${redCount} 个红灯（强制导出需确认）、${yellowCount} 个黄灯`);
+      } else {
+        setMsg(`检测完成 ${fileCount} 个文件：${yellowCount} 个黄灯。可安全脱敏导出`);
+      }
+    }
+  };
 
   /** 覆盖确认（设计 §8.5）：file_exists → ask；确认后才允许写 */
   const confirmOverwrite = async (path: string): Promise<boolean> => {
@@ -216,7 +236,7 @@ export default function FileMode() {
     let carry = '';
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
-    const opts = { types: selectedTypes, mode, custom: customRules };
+    const opts = { rules: resolvedRules, mode };
     let total = 0;
     while (offset < size) {
       const bytes = await invoke<number[]>('read_file_chunk', { path, offset, size: CHUNK_SIZE });
@@ -241,7 +261,7 @@ export default function FileMode() {
     return total;
   };
 
-  /** 读取表格文件：多 Sheet 循环生成 TableFile（rows 为全量，含表头行） */
+  /** 读取表格文件：多 Sheet 循环生成 TableFile（rows 为全量，headerRowIndex 自动识别） */
   const loadTableFiles = async (paths: string[]): Promise<TableFile[]> => {
     const loaded: TableFile[] = [];
     for (const path of paths) {
@@ -250,10 +270,17 @@ export default function FileMode() {
         const wb = XLSX.read(new Uint8Array(bytes), { type: 'array' });
         for (const sheetName of wb.SheetNames) {
           const ws = wb.Sheets[sheetName];
-          const rows: string[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          const rawRows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          // 强制转换所有单元格为字符串（数字/日期等统一转为字符串，避免后续处理类型错误）
+          const rows: string[][] = rawRows.map((row) =>
+            (row || []).map((cell) => {
+              if (cell === null || cell === undefined) return '';
+              return typeof cell === 'string' ? cell : String(cell);
+            })
+          );
           if (rows.length === 0) continue;
-          const headers = rows[0].map((h, i) => (h === undefined || h === null ? `列${i + 1}` : String(h)));
-          loaded.push({ path, sheetName, headers, rows });
+          const headerRowIndex = detectHeaderRow(rows);
+          loaded.push({ path, sheetName, headerRowIndex, rows });
         }
       } catch (e) {
         setMsg(`读取失败: ${path}（${String(e)}）`);
@@ -274,8 +301,11 @@ export default function FileMode() {
 
   const doHandlePaths = async (paths: string[]) => {
     if (paths.length === 0) return;
+    // 每次新处理清空旧文档结果，避免与本次结果混淆
+    setDocResults([]);
     const textPaths = paths.filter((p) => TEXT_EXT.includes(extOf(p)));
     const imagePaths = paths.filter((p) => IMAGE_EXT.includes(extOf(p)));
+    const docPaths = paths.filter((p) => DOC_EXT.includes(extOf(p)));
     const tablePaths = paths.filter((p) => TABLE_EXT.includes(extOf(p)));
 
     let textDone = 0;
@@ -292,7 +322,7 @@ export default function FileMode() {
       }
       const bytes = await invoke<number[]>('read_file', { path });
       const text = decodeBytes(new Uint8Array(bytes));
-      const res = maskText(text, { types: selectedTypes, mode, custom: customRules });
+      const res = maskText(text, { rules: resolvedRules, mode });
       const outName = buildOutputName(path);
       if (await writeWithConfirm(outName, Array.from(new TextEncoder().encode(res.text)))) {
         textDone += 1;
@@ -321,7 +351,7 @@ export default function FileMode() {
         setMsg(`图片未识别到文字: ${shortName(path)}`);
         continue;
       }
-      const res = maskText(ocr.text, { types: selectedTypes, mode, custom: customRules });
+      const res = maskText(ocr.text, { rules: resolvedRules, mode });
       const outName = buildOutputName(path);
       if (await writeWithConfirm(outName, Array.from(new TextEncoder().encode(res.text)))) {
         imageDone += 1;
@@ -332,9 +362,8 @@ export default function FileMode() {
       // 打码图输出：对命中敏感规则的 OCR 词区域绘制实心遮挡块，保存 <path>.masked.png
       try {
         const { pngData, hitCount } = await maskImageRegions(new Uint8Array(bytes), ocr.words, {
-          types: selectedTypes,
+          rules: resolvedRules,
           mode,
-          custom: customRules,
         });
         const pngPath = `${path}.masked.png`;
         if (hitCount === 0) {
@@ -351,21 +380,74 @@ export default function FileMode() {
       }
     }
 
-    if (textPaths.length > 0 || imagePaths.length > 0) {
-      const msgs: string[] = [];
-      if (textPaths.length > 0) msgs.push(textDone > 0 ? `文本/代码 ${textDone} 个，共替换 ${textTotal} 处` : '文本/代码文件未写入（已取消覆盖）');
-      if (imageDone > 0 || imageMaskedFiles > 0) {
-        if (imagePaths.length === 1 && imageDone === 1 && imageMaskedFiles === 1) {
-          msgs.push(`OCR 完成：脱敏文本 → ${shortName(imageTxtOut)}；打码图 → ${shortName(imagePngOut)}（${imageMaskedTotal} 处敏感区域）`);
-        } else {
-          const parts: string[] = [];
-          if (imageDone > 0) parts.push(`脱敏文本 ${imageDone} 个，共替换 ${imageTotal} 处`);
-          if (imageMaskedFiles > 0) parts.push(`打码图 ${imageMaskedFiles} 个（${imageMaskedTotal} 处敏感区域）`);
-          msgs.push(`图片 OCR 完成：${parts.join('；')}`);
+    // 文档（Word/PPT/PDF）：docx/pptx 在前端解压 XML 做正文内容脱敏；doc/pdf 仅清除元数据。
+    const contentDocPaths = docPaths.filter((p) => isOfficeContentDoc(p));
+    const metaDocPaths = docPaths.filter((p) => !isOfficeContentDoc(p));
+
+    const opts = { rules: resolvedRules, mode };
+
+    let contentDocDone = 0;
+    let contentDocCount = 0;
+    const contentDocOuts: { in: string; out: string; count: number }[] = [];
+    for (const path of contentDocPaths) {
+      try {
+        const bytes = await invoke<number[]>('read_file', { path });
+        const processFn = extOf(path) === 'pptx' ? processPptx : processDocx;
+        let count = 0;
+        const outBytes = await processFn(new Uint8Array(bytes), (text: string) => {
+          const res = maskText(text, opts);
+          count += res.count;
+          return res.text;
+        });
+        const outName = buildOutputName(path);
+        if (await writeWithConfirm(outName, Array.from(outBytes))) {
+          contentDocDone += 1;
+          contentDocCount += count;
+          contentDocOuts.push({ in: path, out: outName, count });
+          addLogEntry({ fileName: path, count, durationMs: 0 });
         }
+      } catch (e) {
+        setMsg(`文档内容脱敏失败: ${shortName(path)}（${String(e)}）`);
+        console.error('process office content failed:', path, e);
       }
-      setMsg(`已脱敏：${msgs.join('；')}；请检查密钥/密码/内网IP是否已清除`);
     }
+
+    let metaDocDone = 0;
+    const metaDocOuts: { in: string; out: string }[] = [];
+    for (const path of metaDocPaths) {
+      try {
+        const out = await stripDocumentMetadata(path);
+        metaDocDone += 1;
+        metaDocOuts.push({ in: path, out });
+      } catch (e) {
+        setMsg(`文档元数据清除失败: ${shortName(path)}（${String(e)}）`);
+        console.error('stripDocumentMetadata failed:', path, e);
+      }
+    }
+
+    const summaryMsgs: string[] = [];
+    if (textPaths.length > 0) summaryMsgs.push(textDone > 0 ? `文本/代码 ${textDone} 个，共替换 ${textTotal} 处` : '文本/代码文件未写入（已取消覆盖）');
+    if (imageDone > 0 || imageMaskedFiles > 0) {
+      if (imagePaths.length === 1 && imageDone === 1 && imageMaskedFiles === 1) {
+        summaryMsgs.push(`OCR 完成：脱敏文本 → ${shortName(imageTxtOut)}；打码图 → ${shortName(imagePngOut)}（${imageMaskedTotal} 处敏感区域）`);
+      } else {
+        const parts: string[] = [];
+        if (imageDone > 0) parts.push(`脱敏文本 ${imageDone} 个，共替换 ${imageTotal} 处`);
+        if (imageMaskedFiles > 0) parts.push(`打码图 ${imageMaskedFiles} 个（${imageMaskedTotal} 处敏感区域）`);
+        summaryMsgs.push(`图片 OCR 完成：${parts.join('；')}`);
+      }
+    }
+    const allDocOuts: { in: string; out: string; type: 'content' | 'meta' }[] = [];
+    if (contentDocDone > 0) {
+      for (const d of contentDocOuts) allDocOuts.push({ in: d.in, out: d.out, type: 'content' });
+      summaryMsgs.push(`文档正文已脱敏 ${contentDocDone} 个，共替换 ${contentDocCount} 处：${contentDocOuts.map((d) => shortName(d.out)).join(', ')}`);
+    }
+    if (metaDocDone > 0) {
+      for (const d of metaDocOuts) allDocOuts.push({ in: d.in, out: d.out, type: 'meta' });
+      summaryMsgs.push(`文档元数据已清除 ${metaDocDone} 个：${metaDocOuts.map((d) => shortName(d.out)).join(', ')}`);
+    }
+    setDocResults(allDocOuts);
+    if (summaryMsgs.length > 0) setMsg(`已处理：${summaryMsgs.join('；')}；请检查密钥/密码/内网IP是否已清除`);
 
     if (tablePaths.length === 0) return;
     const tfs = await loadTableFiles(tablePaths);
@@ -376,14 +458,17 @@ export default function FileMode() {
     // 列识别初始化：仅当该路径尚无记忆配置时写入（用户改过的配置优先保留）
     for (const f of tfs) {
       if (!colConfigs[f.path]) {
-        const { modes } = guessColModes(f.headers, f.rows.slice(1));
+        const headers = tableHeaders(f);
+        const { modes } = guessColModes(headers, f.rows.slice(f.headerRowIndex + 1), colRules);
         setColConfigsFor(f.path, modes);
       }
     }
     setFiles(tfs);
     setActiveIdx(0);
     const fileCount = new Set(tfs.map((t) => t.path)).size;
-    setMsg(`已加载 ${tfs.length} 个表格（${fileCount} 个文件，含多 Sheet），全量 ${tfs[0].rows.length - 1} 行数据已就绪，可调整列配置后导出`);
+    setMsg(`已加载 ${tfs.length} 个表格（${fileCount} 个文件，含多 Sheet），全量 ${tfs[0].rows.length - tfs[0].headerRowIndex - 1} 行数据已就绪`);
+    // 自动触发检测：加载完成后立即扫描风险
+    void detectFiles();
   };
 
   // 拖拽：优先 Tauri onDragDropEvent；HTML5 preventDefault 兜底阻止浏览器默认打开文件。
@@ -422,10 +507,38 @@ export default function FileMode() {
   }, []);
 
   const pickFile = async () => {
-    const selected = await open({ multiple: true, filters: [{ name: '数据文件', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT, ...IMAGE_EXT] }] });
+    const selected = await open({ multiple: true, filters: [{ name: '数据文件 / 图片 / 文档', extensions: ['csv', 'xlsx', 'xls', ...TEXT_EXT, ...IMAGE_EXT, ...DOC_EXT] }] });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
     await handlePaths(paths);
+  };
+
+  /** 清除 Office/PDF 文档元数据（Tauri 命令；非桌面环境 best-effort 提示） */
+  const pickMetaFile = async () => {
+    try {
+      const selected = await open({ multiple: true, filters: [{ name: '文档', extensions: DOC_EXT }] });
+      if (!selected) return;
+      const paths = (Array.isArray(selected) ? selected : [selected]).filter(isMetaFile);
+      if (paths.length === 0) {
+        setMsg('请选择 docx/xlsx/pptx/pdf 文档');
+        return;
+      }
+      let ok = 0;
+      const outs: string[] = [];
+      for (const p of paths) {
+        try {
+          const out = await stripDocumentMetadata(p);
+          ok += 1;
+          outs.push(out);
+        } catch (e) {
+          setMsg(`元数据清除失败: ${shortName(p)}（${String(e)}）`);
+        }
+      }
+      if (ok > 0) setMsg(`已清除 ${ok} 个文档元数据 → ${outs.map(shortName).join(', ')}`);
+    } catch (e) {
+      console.warn('元数据清除对话框失败:', e);
+      setMsg('元数据清除需在桌面版（Tauri）中运行');
+    }
   };
 
   /** 列配置修改：实时写入 Context（colConfigs[path]，按绝对路径记忆） */
@@ -468,9 +581,21 @@ export default function FileMode() {
       setMsg('请先选择表格文件');
       return;
     }
+    // 红灯不再硬阻止，改为弹确认框
+    if (fileRiskState.level === 'red') {
+      setRedConfirmOpen(true);
+      return;
+    }
+    await doExportActual();
+  };
+
+  /** 实际执行导出（红灯确认后或黄绿灯直接调用） */
+  const doExportActual = async () => {
     const format = exportFormat;
     const start = Date.now();
-    const opts = { types: selectedTypes, mode, custom: customRules };
+    // 导出时按导出密钥编译规则（留空 = 固定算法）；tokenKey 同时用于 replace 列 fallback
+    const tokenKey = exportKey || DEFAULT_TOKEN_KEY;
+    const opts = { rules: resolveActiveRules(activeLibraries, exportKey), mode, tokenKey };
 
     try {
       await doExport(format, opts, start);
@@ -498,7 +623,7 @@ export default function FileMode() {
       let pathCount = 0;
       const maskedSheets = tfs.map((tf) => {
         const cfg = colConfigs[tf.path] ?? {};
-        const res = maskTable(tf.rows, cfg, opts);
+        const res = maskTable(tf.rows, cfg, opts, tf.headerRowIndex);
         pathCount += res.count;
         return { sheetName: tf.sheetName, rows: res.rows };
       });
@@ -509,11 +634,20 @@ export default function FileMode() {
       if (format === 'xlsx') {
         const wb = XLSX.utils.book_new();
         for (const ms of maskedSheets) {
-          const ws = XLSX.utils.aoa_to_sheet(ms.rows);
+          // 确保所有单元格都是字符串类型（防止数字类型导致写入问题）
+          const safeRows = ms.rows.map((row) =>
+            (row || []).map((cell) => {
+              if (cell === null || cell === undefined) return '';
+              return typeof cell === 'string' ? cell : String(cell);
+            })
+          );
+          const ws = XLSX.utils.aoa_to_sheet(safeRows);
           XLSX.utils.book_append_sheet(wb, ws, ms.sheetName);
         }
-        // type:'array' 返回 ArrayBuffer，必须经 Uint8Array 转 number[]（旧版直接 Array.from 会写出空文件）
-        const out = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+        // type:'array' 返回 ArrayBuffer，安全转换为 Uint8Array
+        const rawOutput = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+        const outBuffer = rawOutput instanceof ArrayBuffer ? rawOutput : new Uint8Array(rawOutput);
+        const out = new Uint8Array(outBuffer);
         let outName = buildOutputName(path, 'xlsx');
         if (byPath.size === 1) {
           const chosen = await saveDialog('xlsx', outName);
@@ -525,7 +659,13 @@ export default function FileMode() {
         const multiSheet = tfs.length > 1;
         const written: string[] = [];
         for (const ms of maskedSheets) {
-          const ws = XLSX.utils.aoa_to_sheet(ms.rows);
+          const safeRows = ms.rows.map((row) =>
+            (row || []).map((cell) => {
+              if (cell === null || cell === undefined) return '';
+              return typeof cell === 'string' ? cell : String(cell);
+            })
+          );
+          const ws = XLSX.utils.aoa_to_sheet(safeRows);
           const csvText = XLSX.utils.sheet_to_csv(ws);
           const tf = tfs.find((t) => t.sheetName === ms.sheetName)!;
           let outName = csvOutputName(tf, multiSheet);
@@ -544,12 +684,12 @@ export default function FileMode() {
 
       if (ok) {
         done += 1;
-        addLogEntry({ fileName: path, rows: tfs[0].rows.length - 1, count: pathCount, durationMs: Date.now() - start });
+        addLogEntry({ fileName: path, rows: tfs[0].rows.length - tfs[0].headerRowIndex - 1, count: pathCount, durationMs: Date.now() - start });
       }
     }
 
     if (done > 0) {
-      addHistoryEntry({ mode: 'file', types: selectedTypes, count: totalCount, durationMs: Date.now() - start, fileName: exported.join(', ') });
+      addHistoryEntry({ mode: 'file', types: activeLibraries, count: totalCount, durationMs: Date.now() - start, fileName: exported.join(', ') });
       setMsg(`导出完成 ${done} 个文件，共替换 ${totalCount} 处`);
     } else {
       setMsg('导出已取消（未写入任何文件）');
@@ -560,8 +700,11 @@ export default function FileMode() {
   const previewRows = useMemo<PreviewCell[][]>(() => {
     if (!active) return [];
     const cfg = activeColModes;
+    // 预览与导出共用同一套规则（导出密钥为空时即固定算法）
+    const rules = resolveActiveRules(activeLibraries, exportKey);
+    const tokenKey = exportKey || DEFAULT_TOKEN_KEY;
     return active.rows
-      .slice(1, PREVIEW_LIMIT)
+      .slice(active.headerRowIndex + 1, active.headerRowIndex + PREVIEW_LIMIT)
       .filter((row): row is string[] => Array.isArray(row))
       .map((row) =>
         row.map((cell, ci) => {
@@ -569,11 +712,17 @@ export default function FileMode() {
           const cm = cfg[ci];
           if (!cm || cm === 'keep') return { original: c, masked: c, spans: [] };
           if (cm === 'full') return { original: c, masked: fullMask(c), spans: [] };
-          const res = maskText(c, { ...opts, mode: cm === 'replace' ? 'replace' : 'mask' });
+          const res = maskText(c, { rules, mode: cm === 'replace' ? 'replace' : 'mask', tokenKey });
+          // replace 模式未命中规则时，仅对含字母/数字的标识符类单元格 fallback tokenize；
+          // 预览需与 maskTable 导出保持一致。
+          if (cm === 'replace' && res.count === 0 && c !== '') {
+            const fallback = /[a-zA-Z0-9]/.test(c) ? tokenize(c, tokenKey) : c;
+            return { original: c, masked: fallback, spans: [] };
+          }
           return { original: c, masked: res.text, spans: res.spans };
         }),
       );
-  }, [active, activeColModes, selectedTypes, mode, customRules]);
+  }, [active, activeColModes, activeLibraries, mode, exportKey]);
 
   const renderCell = (cell: PreviewCell, ci: number) => {
     const cm = activeColModes[ci];
@@ -583,44 +732,65 @@ export default function FileMode() {
         <td key={ci} className="border p-1 font-mono whitespace-pre-wrap break-all">{cell.original}</td>
       );
     }
-    // 仅当掩码后文本与原文等长时，span 的原文偏移才与 masked 文本对齐，可安全高亮；
-    // replace（或自定义替换）改变长度时按原偏移高亮会错位，此时只显示脱敏后文本。
-    if (cell.masked.length !== cell.original.length) {
-      return (
-        <td key={ci} className="border p-1 font-mono whitespace-pre-wrap break-all" title={`原值：${cell.original}`}>
-          {cell.masked}
-        </td>
-      );
-    }
-    const parts: ReactNode[] = [];
-    let last = 0;
-    for (const s of cell.spans) {
-      if (s.start > last) parts.push(cell.masked.slice(last, s.start));
-      parts.push(
-        <mark
-          key={`${s.start}-${s.end}`}
-          className="rounded px-0.5"
-          style={{ background: TYPE_COLORS[s.type] ?? '#fef08a' }}
-          title={`${s.label}：${s.value}`}
-        >
-          {cell.masked.slice(s.start, s.end)}
-        </mark>,
-      );
-      last = s.end;
-    }
-    if (last < cell.masked.length) parts.push(cell.masked.slice(last));
+    // 预览仅显示脱敏后文本，不叠加命中高亮（避免 replace 模式下出现紫色/黄色阴影干扰阅读）
     return (
       <td key={ci} className="border p-1 font-mono whitespace-pre-wrap break-all" title={`原值：${cell.original}`}>
-        {parts}
+        {cell.masked}
       </td>
     );
   };
 
   return (
     <div className="flex flex-col gap-3 h-full">
+      <SafetyBanner text={files.length > 0 ? (active?.rows.flat().join(' ') ?? '') : undefined} />
       <div className="flex gap-2 items-center flex-wrap">
         <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm" onClick={pickFile}>选择文件</button>
-        <button className="border px-3 py-1 rounded text-sm" onClick={applyAndExport}>导出脱敏结果</button>
+        <button
+          className={`${fileRiskState.level === 'red' ? 'bg-red-600 text-white' : 'border'} px-3 py-1 rounded text-sm ${!detected ? 'opacity-40 cursor-not-allowed' : ''}`}
+          onClick={applyAndExport}
+          disabled={!detected}
+          title={!detected ? '请先点击「检测」' : fileRiskState.level === 'red' ? '红灯数据：点击强制导出（需确认）' : ''}
+        >
+          {fileRiskState.level === 'red' ? '强制导出脱敏结果' : '导出脱敏结果'}
+        </button>
+        <button
+          className="border px-3 py-1 rounded text-sm text-amber-600 border-amber-300 hover:bg-amber-50"
+          onClick={detectFiles}
+          disabled={files.length === 0}
+          title="扫描所有已加载文件的风险等级"
+        >
+          检测风险
+        </button>
+        <button className="border px-3 py-1 rounded text-sm" onClick={pickMetaFile} title="清除 docx/xlsx/pptx/pdf 的作者/公司等元数据">清除文档元数据</button>
+        {active && (
+          <>
+            <span className="text-gray-300">|</span>
+            <button
+              className="border px-2 py-1 rounded text-xs text-purple-700 border-purple-300 hover:bg-purple-50"
+              onClick={() => {
+                const next: Record<number, ColMode> = {};
+                for (let i = 0; i < activeHeaders.length; i++) next[i] = 'replace';
+                setColConfigsFor(active.path, next);
+                setMsg(`已将「${shortName(active.path)}」全部 ${activeHeaders.length} 列设为替换`);
+              }}
+              title="一键将当前表格所有列设为替换"
+            >
+              全局替换
+            </button>
+            <button
+              className="border px-2 py-1 rounded text-xs text-blue-700 border-blue-300 hover:bg-blue-50"
+              onClick={() => {
+                const next: Record<number, ColMode> = {};
+                for (let i = 0; i < activeHeaders.length; i++) next[i] = 'mask';
+                setColConfigsFor(active.path, next);
+                setMsg(`已将「${shortName(active.path)}」全部 ${activeHeaders.length} 列设为掩码`);
+              }}
+              title="一键将当前表格所有列设为掩码"
+            >
+              全局掩码
+            </button>
+          </>
+        )}
         <select
           className="border rounded text-sm px-1 py-1"
           value={exportFormat}
@@ -630,6 +800,17 @@ export default function FileMode() {
           <option value="xlsx">xlsx</option>
           <option value="csv">csv</option>
         </select>
+        <div className="flex items-center gap-1 text-xs">
+          <span className="text-gray-500">导出密钥</span>
+          <input
+            type="text"
+            className="border rounded px-1 py-0.5 w-28 font-mono text-xs"
+            value={exportKey}
+            onChange={(e) => setExportKey(e.target.value)}
+            placeholder="可选"
+            title="导出时用此密钥做可逆替换（预览同步生效）；留空使用内置固定算法。日后可用同一密钥还原"
+          />
+        </div>
         {progress !== null && (
           <div className="flex items-center gap-2">
             <div className="w-40 h-2 bg-gray-200 rounded overflow-hidden">
@@ -641,9 +822,29 @@ export default function FileMode() {
         <span className="text-xs text-gray-500">{msg}</span>
       </div>
 
-      <div className="border border-dashed rounded p-2 text-center text-xs text-gray-400 select-none">
-        支持拖拽文件到窗口（表格 xlsx/xls/csv、文本/代码、图片 OCR）
-      </div>
+      {files.length === 0 && docResults.length === 0 && (
+        <div className="border border-dashed rounded p-2 text-center text-xs text-gray-400 select-none">
+          支持拖拽文件到窗口（表格 xlsx/xls/csv、文本/代码、图片 OCR、Word/PPT 正文脱敏、PDF 元数据清除）
+        </div>
+      )}
+
+      {docResults.length > 0 && (
+        <div className="border rounded p-3 bg-gray-50 text-xs">
+          <div className="font-medium mb-2">文档处理结果（Word/PPT/PDF）</div>
+          <div className="space-y-2">
+            {docResults.map(({ in: src, out, type }) => (
+              <div key={out} className="flex flex-col gap-0.5">
+                <div className="text-gray-500">源文件：{shortName(src)}</div>
+                <div className="text-blue-700">输出：{shortName(out)}</div>
+                <div className={type === 'content' ? 'text-green-700' : 'text-amber-600'}>
+                  {type === 'content' ? '✓ 正文内容已脱敏（docx/pptx）' : '仅元数据已清除（doc/pdf）'}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 text-amber-600">请检查密钥/密码/内网IP是否已清除。</div>
+        </div>
+      )}
 
       {files.length > 0 && active && (
         <>
@@ -661,13 +862,37 @@ export default function FileMode() {
                 </button>
               );
             })}
-            <span className="text-gray-500">全量 {active.rows.length - 1} 行 · 导出基于完整数据（非仅预览）</span>
+            <span className="text-gray-500">全量 {active.rows.length - active.headerRowIndex - 1} 行 · 导出基于完整数据（非仅预览）</span>
+            <div className="flex items-center gap-1 ml-2">
+              <span className="text-gray-500">表头在第</span>
+              <select
+                className="border rounded px-1 py-0.5"
+                value={active.headerRowIndex}
+                onChange={(e) => {
+                  const idx = Number(e.target.value);
+                  const next = files.map((f, i) => (i === activeIdx ? { ...f, headerRowIndex: idx } : f));
+                  setFiles(next);
+                  const updated = next[activeIdx];
+                  if (updated) {
+                    const headers = tableHeaders(updated);
+                    const { modes } = guessColModes(headers, updated.rows.slice(idx + 1), colRules);
+                    setColConfigsFor(updated.path, modes);
+                  }
+                }}
+                title="自动识别不准时可手动修正；修正后会重新识别列处理方式"
+              >
+                {active.rows.slice(0, 10).map((_, i) => (
+                  <option key={i} value={i}>第 {i + 1} 行</option>
+                ))}
+              </select>
+              <span>行</span>
+            </div>
           </div>
           <div className="overflow-auto border rounded flex-1 min-h-0">
             <table className="text-xs w-full">
               <thead>
                 <tr>
-                  {active.headers.map((h, i) => (
+                  {activeHeaders.map((h, i) => (
                     <th key={i} className="border p-1 bg-gray-100 min-w-[7rem] align-top">
                       <div>{h}</div>
                       <select
@@ -680,6 +905,17 @@ export default function FileMode() {
                         <option value="replace">替换</option>
                         <option value="full">整列打码</option>
                       </select>
+                      <button
+                        type="button"
+                        className="text-[10px] text-blue-600 hover:underline mt-0.5"
+                        onClick={() => {
+                          setColRule(h, activeColModes[i] ?? 'mask');
+                          setMsg(`已将「${h}」保存到列规则库（${activeColModes[i] ?? '掩码'}）`);
+                        }}
+                        title="以后遇到同名列自动采用当前处理方式"
+                      >
+                        加入列规则库
+                      </button>
                       {activeHints[i] && <div className="text-[10px] text-amber-600 mt-0.5">{activeHints[i]}</div>}
                     </th>
                   ))}
@@ -693,6 +929,15 @@ export default function FileMode() {
             </table>
           </div>
         </>
+      )}
+      {/* 红灯强制导出确认弹层 */}
+      {redConfirmOpen && (
+        <RedConfirmModal
+          hits={fileRiskState.red.hits}
+          actionLabel="导出"
+          onConfirm={() => { setRedConfirmOpen(false); void doExportActual(); }}
+          onCancel={() => setRedConfirmOpen(false)}
+        />
       )}
     </div>
   );

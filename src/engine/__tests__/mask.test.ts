@@ -1,6 +1,6 @@
 // src/engine/__tests__/mask.test.ts
 import { describe, it, expect } from 'vitest';
-import { maskPhone, maskIdCard, maskBankCard, maskEmail, maskName, maskIp, maskPlate, maskIm, maskAmount } from '../mask';
+import { maskPhone, maskIdCard, maskBankCard, maskEmail, maskName, maskIp, maskPlate, maskIm, maskAmount, maskKeepDomain, maskByDelimiter } from '../mask';
 
 describe('mask strategies', () => {
   it('手机号保留前3后4', () => {
@@ -34,5 +34,17 @@ describe('mask strategies', () => {
   it('金额保留整数首位（多位小数）', () => {
     expect(maskAmount('0.5447')).toBe('0.5***'); // 整数部分为 0，保留整数 + 小数点后 1 位
     expect(maskAmount('5.5447')).toBe('5.5***');
+  });
+
+  it('maskKeepDomain 保留域名、本地部分只留首位', () => {
+    expect(maskKeepDomain('zhangsan@example.com', 1)).toBe('z*******@example.com');
+    expect(maskKeepDomain('ab@example.com', 2)).toBe('ab*@example.com');
+    expect(maskKeepDomain('noprefix', 1)).toBe('noprefix'); // 无 @ 原样
+  });
+
+  it('maskByDelimiter 保留前 N 段、其余段逐字符 ★', () => {
+    expect(maskByDelimiter('192.168.1.100', '.', 2)).toBe('192.168.*.***');
+    expect(maskByDelimiter('aa:bb:cc:dd:ee:ff', ':', 2)).toBe('aa:bb:**:**:**:**');
+    expect(maskByDelimiter('secret', '.', 0)).toBe('******'); // 保留 0 段 → 全 ★
   });
 });

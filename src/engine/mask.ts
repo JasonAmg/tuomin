@@ -60,3 +60,28 @@ export function maskAmount(s: string): string {
   // 整数部分为 0 或个位数：保留整数部分 + 小数点后 1 位，其余小数位变 *
   return intPart + '.' + decPart.slice(0, 1) + '*'.repeat(Math.max(0, decPart.length - 1));
 }
+
+/**
+ * 保留邮箱域名，本地部分仅保留前 keepLocalFront 位（默认 1），其余变 ★。
+ * 例如 maskKeepDomain("zhangsan@example.com", 1) -> "z********@example.com"
+ */
+export function maskKeepDomain(s: string, keepLocalFront = 1): string {
+  const at = s.indexOf('@');
+  if (at <= 0) return s;
+  const name = s.slice(0, at);
+  const domain = s.slice(at); // 含 @
+  const head = name.slice(0, Math.max(0, keepLocalFront));
+  return head + '*'.repeat(Math.max(1, name.length - keepLocalFront)) + domain;
+}
+
+/**
+ * 按 delimiter 切分，保留前 keepSegmentsFront 段原样，其余段逐字符变 ★（保持各段长度）。
+ * 例如 maskByDelimiter("192.168.1.1", ".", 2) -> "192.168.*.*"
+ */
+export function maskByDelimiter(s: string, delimiter = '.', keepSegmentsFront = 0): string {
+  if (keepSegmentsFront <= 0) return '*'.repeat(s.length);
+  const parts = s.split(delimiter);
+  return parts
+    .map((seg, i) => (i < keepSegmentsFront ? seg : '*'.repeat(seg.length)))
+    .join(delimiter);
+}

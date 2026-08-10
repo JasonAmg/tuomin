@@ -1,0 +1,24 @@
+{
+  "format": "rulelib",
+  "version": "1.0",
+  "id": "it",
+  "name": "IT规则库",
+  "author": "builtin",
+  "description": "API密钥/Token/私钥/MAC/内网域名/工单等IT资产（通用库已含SQL连接串密码赋值上下文）",
+  "domain": "it",
+  "builtin": true,
+  "rules": [
+    {"id":"it.awskey","name":"AWS Access Key","domain":"it","category":"密钥凭证","regex":"AKIA[0-9A-Z]{16}","flags":"g","strategy":"maskMiddle","keepFront":4,"keepEnd":4,"priority":98,"enabled":true,"builtin":true},
+    {"id":"it.openaikey","name":"OpenAI API Key","domain":"it","category":"密钥凭证","regex":"sk-(?:proj-)?[A-Za-z0-9_\\-]{20,}","flags":"g","strategy":"keepFront","keepFront":6,"priority":97,"enabled":true,"builtin":true},
+    {"id":"it.anthropickey","name":"Anthropic API Key","domain":"it","category":"密钥凭证","regex":"sk-ant-[A-Za-z0-9_\\-]{20,}","flags":"g","strategy":"keepFront","keepFront":10,"priority":97,"enabled":true,"builtin":true},
+    {"id":"it.googlekey","name":"Google API Key","domain":"it","category":"密钥凭证","regex":"AIza[0-9A-Za-z_\\-]{35}","flags":"g","strategy":"keepFront","keepFront":6,"priority":97,"enabled":true,"builtin":true},
+    {"id":"it.slacktoken","name":"Slack Token","domain":"it","category":"密钥凭证","regex":"xox[baprs]-[0-9A-Za-z\\-]{10,}","flags":"g","strategy":"keepFront","keepFront":8,"priority":96,"enabled":true,"builtin":true},
+    {"id":"it.stripekey","name":"Stripe Key","domain":"it","category":"密钥凭证","regex":"(?:sk|pk)_live_[0-9a-zA-Z]{16,}","flags":"g","strategy":"keepFront","keepFront":10,"priority":96,"enabled":true,"builtin":true},
+    {"id":"it.githubtoken","name":"GitHub Token","domain":"it","category":"密钥凭证","regex":"(?:ghp|gho|ghs|ghu|github_pat_)[0-9A-Za-z_]{20,}","flags":"g","strategy":"keepFront","keepFront":8,"priority":96,"enabled":true,"builtin":true},
+    {"id":"it.jwt","name":"JWT Token","domain":"it","category":"密钥凭证","regex":"eyJ[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]+","flags":"g","strategy":"keepFront","keepFront":12,"priority":95,"enabled":true,"builtin":true},
+    {"id":"it.pemkey","name":"PEM 私钥","domain":"it","category":"密钥凭证","regex":"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----","flags":"g","strategy":"replace","replaceWith":"[私钥已脱敏]","priority":94,"enabled":true,"builtin":true},
+    {"id":"it.mac","name":"MAC 地址","domain":"it","category":"网络设备","regex":"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}","flags":"g","strategy":"keepSegmentsFront","delimiter":":","keepSegmentsFront":2,"priority":70,"enabled":true,"builtin":true},
+    {"id":"it.intranet","name":"内网域名","domain":"it","category":"网络设备","regex":"[a-zA-Z0-9.\\-]+\\.(?:local|internal|corp|lan|home|intranet)","flags":"g","strategy":"keepEnd","keepEnd":6,"priority":60,"enabled":true,"builtin":true},
+    {"id":"it.ticket","name":"工单号","domain":"it","category":"运维单据","regex":"(?:工单号|工单|ticket|issue|bug)[:：#]?\\s*([A-Za-z0-9_\\-]{4,20})","flags":"gi","strategy":"keepEnd","keepEnd":3,"captureGroup":1,"priority":50,"enabled":true,"builtin":true}
+  ]
+}

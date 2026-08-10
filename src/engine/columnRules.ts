@@ -21,16 +21,28 @@ export interface ColumnRule {
 
 export const COLUMN_RULES: ColumnRule[] = [
   // —— 结构化敏感数据：用全局类型检测脱敏 ——
-  { label: '手机号', keywords: ['手机', '手机号', '电话', '联系电话', 'phone', 'mobile', 'telephone', 'cellphone', 'tel'], strategy: 'detect' },
-  { label: '身份证', keywords: ['身份证', '身份证号', '证件号', 'idcard', 'identity', 'userid', 'uid', 'id'], strategy: 'detect' },
-  { label: '银行卡', keywords: ['银行卡', '银行卡号', '卡号', 'bankcard', 'cardno', 'bank', 'account', 'card'], strategy: 'detect' },
+  { label: '手机号', keywords: ['手机', '手机号', '电话', '联系电话', 'phone', 'mobile', 'telephone', 'cellphone'], strategy: 'detect' },
+  { label: '固定电话', keywords: ['固定电话', '座机', '座机号', 'landline', 'fax', '传真'], strategy: 'detect' },
+  { label: '身份证', keywords: ['身份证', '身份证号', '证件号', 'idcard', 'identity'], strategy: 'detect' },
+  { label: '银行卡', keywords: ['银行卡', '银行卡号', '卡号', 'bankcard', 'cardno', 'bankaccount', 'account'], strategy: 'detect' },
   { label: '邮箱', keywords: ['邮箱', '电子邮件', 'email', 'mail'], strategy: 'detect' },
-  { label: '姓名', keywords: ['姓名', '名字', 'name', 'fullname', 'username'], strategy: 'detect' },
+  { label: '姓名', keywords: ['姓名', '名字', 'name', 'fullname', 'username', '联系人'], strategy: 'detect' },
   { label: '地址', keywords: ['地址', '住址', 'address', 'addr'], strategy: 'detect' },
-  { label: 'IP', keywords: ['ip', 'ip地址', 'ipaddress'], strategy: 'detect' },
+  { label: 'IP', keywords: ['ip地址', 'ipaddress', 'ip'], strategy: 'detect' },
   { label: '车牌', keywords: ['车牌', '车牌号', 'plate', 'license'], strategy: 'detect' },
   { label: 'QQ/微信', keywords: ['qq', '微信', 'wechat', 'q号'], strategy: 'detect' },
   { label: '金额/单价', keywords: ['金额', '价格', '单价', '成本单价', 'amount', 'price', 'unit price', 'unitprice', 'total'], strategy: 'detect' },
+
+  // —— 企业常用字段 ——
+  { label: '工号/员工编号', keywords: ['工号', '员工号', '员工编号', '工号码', 'empno', 'empid', 'employeeid', 'employeeno', 'staffid'], strategy: 'detect' },
+  { label: '职位/职务', keywords: ['职位', '职务', '职称', '岗位', '头衔', 'title', 'position', 'post', 'rank', 'level'], strategy: 'full' },
+  { label: '部门/科室', keywords: ['部门', '科室', '事业部', '处室', '组别', 'department', 'dept', 'division', 'team'], strategy: 'full' },
+  { label: '公司名称', keywords: ['公司名称', '公司', '单位名称', '企业名称', 'company', 'companyname', 'corp'], strategy: 'full' },
+  { label: '营业执照', keywords: ['营业执照', '注册号', '营业执照号', 'businesslicense', 'registrationno'], strategy: 'detect' },
+  { label: '组织机构代码', keywords: ['组织机构代码', '机构代码', 'orgcode', 'organizationcode'], strategy: 'detect' },
+  { label: '社保号', keywords: ['社保', '社保号', '社保电脑号', '社会保障号', 'socialsecurity', 'ssn'], strategy: 'detect' },
+  { label: '公积金', keywords: ['公积金', '公积金账号', 'providentfund', 'housingfund'], strategy: 'detect' },
+  { label: '护照号', keywords: ['护照', '护照号', 'passport', 'passportno'], strategy: 'detect' },
 
   // —— 仓储 / 工厂类自由文本列：整列打码 ——
   // 具体关键词排在宽泛关键词之前（见文件顶部说明）。

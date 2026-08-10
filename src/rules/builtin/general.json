@@ -1,0 +1,38 @@
+{
+  "format": "rulelib",
+  "version": "1.0",
+  "id": "general",
+  "name": "通用规则库",
+  "author": "builtin",
+  "description": "身份 10 类 + 企业常用（职位/部门/工号/固定电话/护照/营业执照）+ SQL连接串/密码 + 统一社会信用代码 + 订单物流/合同编号。财务/IT/人事领域请激活对应域库。",
+  "domain": "general",
+  "builtin": true,
+  "rules": [
+    {"id":"gen.idcard","name":"身份证号","domain":"general","category":"身份信息","regex":"\\d{17}[\\dXx]","flags":"g","strategy":"maskMiddle","keepFront":6,"keepEnd":4,"priority":100,"enabled":true,"builtin":true},
+    {"id":"gen.phone","name":"手机号","domain":"general","category":"身份信息","regex":"1[3-9]\\d{9}","flags":"g","strategy":"maskMiddle","keepFront":3,"keepEnd":4,"priority":95,"enabled":true,"builtin":true},
+    {"id":"gen.bankcard","name":"银行卡号","domain":"general","category":"身份信息","regex":"[3-9]\\d{13,18}","flags":"g","strategy":"keepEnd","keepEnd":4,"priority":92,"enabled":true,"builtin":true},
+    {"id":"gen.plate","name":"车牌号","domain":"general","category":"身份信息","regex":"[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领][A-Z][A-Z0-9]{5}","flags":"g","strategy":"keepFront","keepFront":1,"priority":90,"enabled":true,"builtin":true},
+    {"id":"gen.address","name":"地址","domain":"general","category":"身份信息","regex":"[一-龥]{2,}(?:(?:省|市|区|县|镇|乡)(?:[一-龥]{1,10}(?:路|街|道|巷|弄))?[0-9]+(?:号|栋|单元|室)?|[一-龥]{1,10}(?:路|街|道|巷|弄)[0-9]+(?:号|栋|单元|室)?|[0-9]+[一-龥]{0,3}(?:栋|单元|室|[一-龥]{1,3}大厦|广场)|[一-龥]{1,}(?:省|市|区|县|镇|乡))","flags":"g","strategy":"maskAll","priority":80,"enabled":true,"builtin":true},
+    {"id":"gen.im","name":"QQ/微信","domain":"general","category":"身份信息","regex":"(?:QQ|微信号|微信|wechat|wx(?:号)?|联系方式|账号|帐号|IM)[\\s:：、，。]?\\s*[A-Za-z0-9_]{5,20}","flags":"g","strategy":"maskMiddle","keepFront":2,"keepEnd":2,"priority":75,"enabled":true,"builtin":true},
+    {"id":"gen.email","name":"邮箱","domain":"general","category":"身份信息","regex":"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}","flags":"g","strategy":"keepDomain","keepLocalFront":1,"priority":70,"enabled":true,"builtin":true},
+    {"id":"gen.ip","name":"IP 地址","domain":"general","category":"身份信息","regex":"\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b","flags":"g","strategy":"keepSegmentsFront","delimiter":".","keepSegmentsFront":2,"priority":55,"enabled":true,"builtin":true},
+    {"id":"gen.amount","name":"金额","domain":"general","category":"身份信息","regex":"(?:[¥￥$€£])\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:,\\d{3})*(?:\\.\\d+)?\\s*(?:元|万元|万|块|角|分|yuan|Yuan)|(?<=(?:金额|合计|总计|小计|总额|售价|单价|价格|成本|费用|支出|收入|应付|应收|薪资|工资)[\\s:：、，。]*)\\d+(?:,\\d{3})*(?:\\.\\d+)?","flags":"g","strategy":"maskAmount","priority":40,"enabled":true,"builtin":true},
+    {"id":"gen.orgname","name":"组织/机构名称","domain":"general","category":"企业信息","regex":"[一-龥A-Za-z0-9\\-]{2,30}(?:有限公司|股份有限公司|股份公司|集团公司|集团|总公司|分公司|公司|有限责任|有限|企业|银行|保险|证券|基金|科技|信息|网络|电子|机械|制造|实业|咨询|服务|传媒|贸易|学校|大学|学院|研究院|研究所|中心|协会|学会|总部|办事处|代表处|分行|支行)","flags":"g","strategy":"maskAll","priority":35,"enabled":true,"builtin":true},
+    {"id":"gen.name","name":"姓名","domain":"general","category":"身份信息","regex":"(?<=(?:姓名|客户|联系人|收件人|员工|职工|负责人|经理|主管|主任|会长|主席|老师|师傅|工号|同志|先生|女士)[\\s:：、，。]*)(?!名单|信息|资料|数据|记录|列表|电话|手机|邮箱|地址)[一-龥]{2,4}(?![一-龥])","flags":"g","strategy":"maskName","priority":30,"enabled":true,"builtin":true},
+    {"id":"gen.sqlconn","name":"SQL连接串/密码","domain":"general","category":"IT资产","regex":"(password|passwd|pwd|secret|token|access_token|client_secret)=([^\"&\\s']+)","flags":"gi","strategy":"maskAll","captureGroup":2,"priority":96,"enabled":true,"builtin":true},
+    {"id":"gen.taxno","name":"统一社会信用代码/税号","domain":"general","category":"供应商/合同","regex":"(?:统一社会信用代码|纳税人识别号|税号)[:：]?\\s*([0-9A-HJ-NPQRTUWXY]{18})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":85,"enabled":true,"builtin":true},
+    {"id":"gen.orderno","name":"订单/物流/客户编码","domain":"general","category":"业务数据","regex":"(?:订单号|运单号|物流单号|客户编号|客户编码)[:：]?\\s*([A-Za-z0-9-]{6,24})","flags":"gi","strategy":"keepEnd","keepEnd":3,"captureGroup":1,"priority":65,"enabled":true,"builtin":true},
+    {"id":"gen.contractno","name":"合同/项目编号","domain":"general","category":"供应商/合同","regex":"(?:合同编号|合同号|项目编号|项目号)[:：]?\\s*([A-Za-z0-9-]{4,24})","flags":"gi","strategy":"keepEnd","keepEnd":3,"captureGroup":1,"priority":60,"enabled":true,"builtin":true},
+
+    {"id":"gen.landline","name":"固定电话","domain":"general","category":"联系信息","regex":"0\\d{2,3}[-—]?\\d{7,8}","flags":"g","strategy":"maskMiddle","keepFront":3,"keepEnd":4,"priority":88,"enabled":true,"builtin":true},
+    {"id":"gen.passport","name":"护照号","domain":"general","category":"身份信息","regex":"[A-Z]\\d{8}","flags":"g","strategy":"keepFront","keepFront":2,"priority":87,"enabled":true,"builtin":true},
+    {"id":"gen.businesslicense","name":"营业执照号/注册号","domain":"general","category":"企业信息","regex":"(?:营业执照号|注册号|营业执照)[:：]?\\s*(\\d{15}|[0-9A-HJ-NPQRTUWXY]{18})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":84,"enabled":true,"builtin":true},
+    {"id":"gen.smscode","name":"短信验证码","domain":"general","category":"IT资产","regex":"(?:验证码|短信码|动态码|verification code|otp)[:：]?\\s*(\\d{4,8})","flags":"gi","strategy":"maskAll","captureGroup":1,"priority":82,"enabled":true,"builtin":true},
+    {"id":"gen.gps","name":"经纬度","domain":"general","category":"位置信息","regex":"-?\\d{1,3}\\.\\d{4,},\\s*-?\\d{1,3}\\.\\d{4,}","flags":"g","strategy":"maskAll","priority":78,"enabled":true,"builtin":true},
+
+    {"id":"gen.position","name":"职位/职务/职称","domain":"general","category":"企业信息","regex":"(?:职位|职务|职称|岗位|头衔|title|position)[:：]\\s*([^\\s,，;；\\n]{2,20})","flags":"gi","strategy":"maskAll","captureGroup":1,"priority":72,"enabled":true,"builtin":true},
+    {"id":"gen.department","name":"部门/科室","domain":"general","category":"企业信息","regex":"(?:部门|科室|事业部|处室|组别|department|dept)[:：]\\s*([^\\s,，;；\\n]{2,30})","flags":"gi","strategy":"maskAll","captureGroup":1,"priority":71,"enabled":true,"builtin":true},
+    {"id":"gen.empid","name":"工号/员工编号","domain":"general","category":"企业信息","regex":"(?:工号|员工号|员工编号|工号码|empid|employeeid|employeeno)[:：]?\\s*([A-Za-z0-9]{4,12})","flags":"gi","strategy":"keepEnd","keepEnd":2,"captureGroup":1,"priority":69,"enabled":true,"builtin":true},
+    {"id":"gen.company","name":"公司名称","domain":"general","category":"企业信息","regex":"(?:公司名称|单位名称|企业名称|company)[:：]\\s*([^\\s,，;；\\n]{2,40})","flags":"gi","strategy":"maskAll","captureGroup":1,"priority":68,"enabled":true,"builtin":true}
+  ]
+}

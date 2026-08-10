@@ -5,10 +5,18 @@
 
 /** 预定义的存储 key（统一 `dm.` 前缀，避免与其他应用冲突） */
 export const STORAGE_KEYS = {
+  // —— 遗留（迁移期保留，新 UI 不再使用 selectedTypes/customRules） ——
   selectedTypes: 'dm.selectedTypes',
-  mode: 'dm.mode',
   customRules: 'dm.customRules',
+  // —— 规则库模型 ——
+  mode: 'dm.mode',
+  activeLibraries: 'dm.activeLibraries',
+  userLibraries: 'dm.userLibraries', // 非 Tauri 环境下的用户/导入库兜底持久化
+  migratedV1: 'dm.migratedV1',
+  // —— 其他 ——
   colConfigs: 'dm.colConfigs',
+  colRules: 'dm.colRules',
+  tokenKey: 'dm.tokenKey',
   history: 'dm.history',
   log: 'dm.log',
 } as const;

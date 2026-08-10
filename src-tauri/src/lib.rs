@@ -10,7 +10,8 @@ pub fn run() {
             commands::file_size,
             commands::file_exists,
             commands::write_file_append,
-            commands::proxy_local
+            commands::proxy_local,
+            commands::strip_document_metadata
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

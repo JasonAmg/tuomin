@@ -15,5 +15,18 @@
     ],
     "security": { "csp": null }
   },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "nsis"],
+    "icon": ["icons/icon.icns", "icons/icon.ico"],
+    "category": "Utility",
+    "shortDescription": "数据脱敏工具",
+    "longDescription": "支持文本、文件、模型多种模式的数据脱敏桌面应用",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      }
+    }
+  },
   "plugins": {}
 }

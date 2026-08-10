@@ -1,11 +1,12 @@
 // src/components/DetectPreview.tsx
 // 检测结果高亮预览：按类型着色 spans，图例展示各类型命中数。
 import type { ReactNode } from 'react';
-import type { MaskSpanDetail } from '../engine/types';
+import type { MaskSpanDetail, RiskLevel } from '../engine/types';
 
 interface DetectPreviewProps {
   text: string;
   spans: MaskSpanDetail[];
+  riskLevel?: RiskLevel;
 }
 
 /** 各类型高亮配色（内置类型 + custom） */

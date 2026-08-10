@@ -1,0 +1,16 @@
+{
+  "format": "rulelib",
+  "version": "1.0",
+  "id": "hr",
+  "name": "人事规则库",
+  "author": "builtin",
+  "description": "工号/社保/公积金/入职日期等人资专属（身份证/姓名/手机号请同时激活通用库）",
+  "domain": "hr",
+  "builtin": true,
+  "rules": [
+    {"id":"hr.empid","name":"工号/员工编号","domain":"hr","category":"人事","regex":"(?:工号|员工号|员工编号|工号码)[:：]?\\s*([A-Za-z0-9]{4,12})","flags":"gi","strategy":"keepEnd","keepEnd":2,"captureGroup":1,"priority":60,"enabled":true,"builtin":true},
+    {"id":"hr.shebao","name":"社保电脑号","domain":"hr","category":"人事","regex":"(?:社保[电脑]?号|社保编码|社会保障号)[:：]?\\s*(\\d{9,12})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":58,"enabled":true,"builtin":true},
+    {"id":"hr.gjj","name":"公积金账号","domain":"hr","category":"人事","regex":"(?:公积金[账号]+|住房公积金账号)[:：]?\\s*(\\d{11,16})","flags":"gi","strategy":"keepEnd","keepEnd":4,"captureGroup":1,"priority":57,"enabled":true,"builtin":true},
+    {"id":"hr.hiredate","name":"入职日期","domain":"hr","category":"人事","regex":"(?:入职日期|入职时间|参加工作时间|雇佣日期)[:：]?\\s*(\\d{4}(?:[-/]\\d{1,2}){2}|\\d{4}年\\d{1,2}月\\d{1,2}日)","flags":"gi","strategy":"maskMiddle","keepFront":4,"keepEnd":0,"captureGroup":1,"priority":55,"enabled":true,"builtin":true}
+  ]
+}
