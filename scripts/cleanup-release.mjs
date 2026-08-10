@@ -30,17 +30,21 @@ async function del(url) {
 }
 
 (async () => {
-  // 1) 删 Release（注意：删 Release 不会自动删 tag）
-  const relStatus = await del(`${api}/releases/tags/${tag}`);
-  console.log(`Release DELETE ${tag} -> HTTP ${relStatus}`);
-
-  // 2) 删 Tag（避免 tauri-action 因 tag 已存在导致流程异常）
+  // 1) 先删 Tag（否则删 Release 后 tag 可能被 GitHub 自动清理，导致 422）
   const tagStatus = await del(`${api}/git/refs/tags/${tag}`);
   console.log(`Tag DELETE ${tag} -> HTTP ${tagStatus}`);
 
-  // 3) 忽略 404（资源不存在），其余非 2xx 视为失败
-  const ok = [200, 202, 204, 404].includes(relStatus) && [200, 202, 204, 404].includes(tagStatus);
-  if (!ok) process.exit(1);
+  // 2) 再删 Release
+  const relStatus = await del(`${api}/releases/tags/${tag}`);
+  console.log(`Release DELETE ${tag} -> HTTP ${relStatus}`);
+
+  // 3) 接受 2xx（成功）+ 404（不存在）+ 422（tag 已被清理/格式异常）
+  const okCodes = [200, 202, 204, 404, 422];
+  const ok = okCodes.includes(relStatus) && okCodes.includes(tagStatus);
+  if (!ok) {
+    console.error(`Unexpected status. Release: ${relStatus}, Tag: ${tagStatus}`);
+    process.exit(1);
+  }
 })().catch((e) => {
   console.error('Cleanup failed:', e);
   process.exit(1);
